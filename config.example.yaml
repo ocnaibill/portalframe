@@ -1,0 +1,37 @@
+# portalframe — exemplo de configuração
+# Copie para config.yaml e ajuste. Para recarregar sem reiniciar: envie SIGHUP
+# (systemctl reload portalframe / docker kill -s HUP portalframe).
+
+# Porta pública. Mudar aqui só vale depois de reiniciar.
+listen: ":25565"
+
+# debug | info | warn | error
+log_level: info
+
+timeouts:
+  handshake: 5s # tempo para o cliente dizer a que servidor quer ir
+  dial: 3s      # tempo para conectar no servidor de destino
+
+rate_limit:
+  per_minute: 30            # conexões novas por minuto por IP (0 = sem limite)
+  burst: 10                 # quantas pode abrir de uma vez
+  max_concurrent_per_ip: 5  # conexões abertas ao mesmo tempo por IP (0 = sem limite)
+
+# Endereços que chegam aqui mas não têm rota (scanners, DNS errado...).
+unknown_host:
+  motd: "§cServidor não encontrado"
+  kick_message: "Esse endereço não aponta para nenhum servidor."
+
+routes:
+  - name: server1
+    hosts: [server1.example.com]
+    backend: 192.168.0.10:25567
+    offline_motd: "§7server1 §cestá dormindo"
+    offline_kick: "O server1 está offline. Chama o admin!"
+
+  - name: server2
+    hosts: [server2.example.com, s2.example.com]
+    backend: 192.168.0.10:25568
+    # Envia o IP real do jogador. Só ligue se o servidor estiver preparado
+    # (Velocity com haproxy-protocol, ou plugin no Paper/Spigot).
+    proxy_protocol: false

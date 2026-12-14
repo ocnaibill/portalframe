@@ -1,0 +1,10 @@
+services:
+  portalframe:
+    build: .
+    image: portalframe:latest
+    container_name: portalframe
+    restart: unless-stopped
+    # Rede do host: o proxy vê o IP real dos jogadores e alcança a LAN direto.
+    network_mode: host
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro

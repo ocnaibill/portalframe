@@ -1,0 +1,22 @@
+# systemd unit para rodar o portalframe direto num LXC (sem Docker).
+# Instalação:
+#   install -m 755 portalframe /usr/local/bin/
+#   install -d /etc/portalframe && cp config.yaml /etc/portalframe/
+#   cp portalframe.service /etc/systemd/system/ && systemctl enable --now portalframe
+[Unit]
+Description=portalframe - proxy de Minecraft por hostname
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/portalframe -config /etc/portalframe/config.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
