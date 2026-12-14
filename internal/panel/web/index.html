@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>portalframe</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Login -->
+  <main id="login" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <div class="brand brand-lg"><span class="brand-mark" aria-hidden="true"></span>portalframe</div>
+      <p class="muted">Painel do proxy de Minecraft</p>
+      <label class="field">
+        <span>Senha</span>
+        <input id="login-password" type="password" autocomplete="current-password" required autofocus>
+      </label>
+      <p id="login-error" class="error" hidden></p>
+      <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+    </form>
+  </main>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>portalframe</div>
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="servers" role="tab">Servidores</button>
+        <button class="tab" data-tab="players" role="tab">Jogadores <span id="players-count" class="pill">0</span></button>
+        <button class="tab" data-tab="settings" role="tab">Configurações</button>
+      </nav>
+      <div class="topbar-right">
+        <span id="meta" class="muted small"></span>
+        <button id="logout" class="btn btn-ghost btn-sm">Sair</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section id="tab-servers" class="tab-panel">
+        <div class="section-head">
+          <div>
+            <h1>Servidores</h1>
+            <p class="muted">Cada endereço leva a um servidor da sua rede. Os jogadores só digitam o endereço, sem porta.</p>
+          </div>
+          <button id="add-server" class="btn btn-primary">+ Novo servidor</button>
+        </div>
+        <div id="servers" class="grid"></div>
+      </section>
+
+      <section id="tab-players" class="tab-panel" hidden>
+        <div class="section-head">
+          <div>
+            <h1>Jogadores conectados</h1>
+            <p class="muted">Quem está jogando agora, por qual endereço entrou e de qual IP.</p>
+          </div>
+        </div>
+        <div id="players"></div>
+      </section>
+
+      <section id="tab-settings" class="tab-panel" hidden>
+        <div class="section-head">
+          <div>
+            <h1>Configurações</h1>
+            <p class="muted">Valem para todos os servidores.</p>
+          </div>
+        </div>
+        <form id="settings" class="settings" autocomplete="off">
+          <fieldset class="card">
+            <legend>Endereço desconhecido</legend>
+            <p class="muted small">Quando alguém chega por um endereço que não está em nenhum servidor (scanners, DNS errado...).</p>
+            <label class="field">
+              <span>MOTD na lista de servidores</span>
+              <input name="unknown_motd" data-motd-preview="unknown-motd-preview">
+            </label>
+            <div id="unknown-motd-preview" class="motd"></div>
+            <label class="field">
+              <span>Mensagem ao tentar entrar</span>
+              <input name="unknown_kick">
+            </label>
+          </fieldset>
+
+          <fieldset class="card">
+            <legend>Limite por IP</legend>
+            <p class="muted small">Protege contra bots e scanners. Use 0 para desligar cada limite.</p>
+            <div class="row">
+              <label class="field"><span>Conexões novas por minuto</span><input name="per_minute" type="number" min="0"></label>
+              <label class="field"><span>Rajada</span><input name="burst" type="number" min="0"></label>
+              <label class="field"><span>Simultâneas por IP</span><input name="max_concurrent" type="number" min="0"></label>
+            </div>
+          </fieldset>
+
+          <fieldset class="card">
+            <legend>Avançado</legend>
+            <div class="row">
+              <label class="field"><span>Tempo para o handshake</span><input name="handshake" placeholder="5s"></label>
+              <label class="field"><span>Tempo para conectar no servidor</span><input name="dial" placeholder="3s"></label>
+              <label class="field"><span>Nível de log</span>
+                <select name="log_level">
+                  <option value="debug">debug</option>
+                  <option value="info">info</option>
+                  <option value="warn">warn</option>
+                  <option value="error">error</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>Porta pública (listen)</span>
+              <input name="listen" placeholder=":25565">
+              <small class="muted">Mudar aqui só vale depois de reiniciar o portalframe.</small>
+            </label>
+          </fieldset>
+        </form>
+      </section>
+    </main>
+
+    <div id="dirty-bar" class="dirty-bar" hidden>
+      <span>Você tem alterações que ainda não foram aplicadas.</span>
+      <div class="dirty-actions">
+        <button id="discard" class="btn btn-ghost">Descartar</button>
+        <button id="apply" class="btn btn-primary">Aplicar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Editor de servidor -->
+  <dialog id="server-dialog" class="dialog">
+    <form id="server-form" method="dialog" autocomplete="off">
+      <h2 id="server-dialog-title">Servidor</h2>
+      <label class="field">
+        <span>Nome</span>
+        <input name="name" placeholder="survival" required>
+      </label>
+      <label class="field">
+        <span>Endereços</span>
+        <textarea name="hosts" rows="2" placeholder="survival.example.com" required></textarea>
+        <small class="muted">Um por linha. É o que os jogadores digitam no Minecraft.</small>
+      </label>
+      <label class="field">
+        <span>Destino (ip:porta na sua rede)</span>
+        <div class="input-row">
+          <input name="backend" placeholder="192.168.0.10:25567" required>
+          <button id="test-backend" type="button" class="btn btn-ghost">Testar</button>
+        </div>
+        <small id="test-result" class="small"></small>
+      </label>
+      <label class="field">
+        <span>MOTD quando estiver offline</span>
+        <input name="offline_motd" placeholder="(padrão)">
+      </label>
+      <div id="offline-motd-preview" class="motd"></div>
+      <label class="field">
+        <span>Mensagem ao tentar entrar com ele offline</span>
+        <input name="offline_kick" placeholder="(padrão)">
+      </label>
+      <label class="check">
+        <input name="proxy_protocol" type="checkbox">
+        <span>Enviar o IP real do jogador (PROXY protocol)<br>
+          <small class="muted">Só ligue se o servidor estiver preparado para isso, senão ninguém consegue entrar.</small></span>
+      </label>
+      <p class="muted small">Códigos de cor com § funcionam nas mensagens (ex.: §a verde, §c vermelho, §l negrito).</p>
+      <div class="dialog-actions">
+        <button type="button" id="server-cancel" class="btn btn-ghost">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

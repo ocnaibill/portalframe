@@ -20,19 +20,20 @@ type Session struct {
 	Started  time.Time
 	bytesIn  atomic.Int64 // cliente -> servidor
 	bytesOut atomic.Int64 // servidor -> cliente
+	kick     func()       // fecha a conexão do jogador
 }
 
 // SessionInfo é uma cópia de uma Session para leitura (painel, métricas).
 type SessionInfo struct {
-	ID       uint64
-	Player   string
-	IP       string
-	Host     string
-	Route    string
-	Backend  string
-	Started  time.Time
-	BytesIn  int64
-	BytesOut int64
+	ID       uint64    `json:"id"`
+	Player   string    `json:"player"`
+	IP       string    `json:"ip"`
+	Host     string    `json:"host"`
+	Route    string    `json:"route"`
+	Backend  string    `json:"backend"`
+	Started  time.Time `json:"started"`
+	BytesIn  int64     `json:"bytes_in"`
+	BytesOut int64     `json:"bytes_out"`
 }
 
 // Sessions guarda os jogadores conectados no momento.
@@ -56,6 +57,17 @@ func (s *Sessions) remove(id uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.m, id)
+}
+
+// Kick fecha a conexão da sessão id. Devolve false se ela não existe mais.
+func (s *Sessions) Kick(id uint64) bool {
+	s.mu.Lock()
+	sess, ok := s.m[id]
+	s.mu.Unlock()
+	if ok && sess.kick != nil {
+		sess.kick()
+	}
+	return ok
 }
 
 // List devolve as sessões ativas, das mais antigas para as mais novas.

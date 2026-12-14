@@ -46,6 +46,7 @@ func newFakeBackend(t *testing.T, prefixLen int) *fakeBackend {
 			return
 		}
 		c.Write(append([]byte("pong:"), extra...))
+		io.Copy(io.Discard, c) // segura a conexão aberta até o cliente fechar
 	}()
 	t.Cleanup(func() { ln.Close() })
 	return b

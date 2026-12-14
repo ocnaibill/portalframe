@@ -8,6 +8,12 @@ listen: ":25565"
 # debug | info | warn | error
 log_level: info
 
+# Painel web. Deixe listen vazio para desligar.
+# A senha pode vir daqui ou (melhor) da variável PORTALFRAME_ADMIN_PASSWORD.
+# Não exponha o painel na internet: deixe acessível só na sua rede.
+admin:
+  listen: "0.0.0.0:8080"
+
 timeouts:
   handshake: 5s # tempo para o cliente dizer a que servidor quer ir
   dial: 3s      # tempo para conectar no servidor de destino

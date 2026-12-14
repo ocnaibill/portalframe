@@ -6,5 +6,9 @@ services:
     restart: unless-stopped
     # Rede do host: o proxy vê o IP real dos jogadores e alcança a LAN direto.
     network_mode: host
+    environment:
+      # Defina no arquivo .env ao lado deste compose: PORTALFRAME_ADMIN_PASSWORD=...
+      PORTALFRAME_ADMIN_PASSWORD: ${PORTALFRAME_ADMIN_PASSWORD:?defina PORTALFRAME_ADMIN_PASSWORD no .env}
     volumes:
-      - ./config.yaml:/config/config.yaml:ro
+      # Pasta (e não arquivo) com permissão de escrita: o painel grava o config.yaml aqui.
+      - ./data:/config

@@ -64,6 +64,10 @@ func (s *Server) Apply(cfg *config.Config) {
 // Sessions devolve os jogadores conectados no momento.
 func (s *Server) Sessions() []SessionInfo { return s.sessions.List() }
 
+// Kick desconecta a sessão id. O jogador vê "conexão perdida": depois do
+// login a conexão é criptografada e o proxy não consegue mandar uma mensagem.
+func (s *Server) Kick(id uint64) bool { return s.sessions.Kick(id) }
+
 // Serve aceita conexões em ln até ctx ser cancelado. Ao sair, fecha o
 // listener e espera as conexões em andamento terminarem.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
@@ -206,6 +210,7 @@ func (s *Server) handleLogin(c *conn, st *state, route *config.Route, hsRaw []by
 	sess := &Session{
 		Player: player, IP: c.ip, Host: c.host, Route: route.Name,
 		Backend: route.Backend, Started: time.Now(),
+		kick: func() { c.client.Close(); backend.Close() },
 	}
 	s.sessions.add(sess)
 	log.Info("jogador entrou", "route", route.Name, "backend", route.Backend)

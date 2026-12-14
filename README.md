@@ -27,6 +27,22 @@ repassa os bytes sem mexer em nada. Por isso:
 - Log de quem entrou e saiu: nick, IP real, servidor, duração e bytes trafegados.
 - PROXY protocol v2 opcional por servidor (para o servidor ver o IP real do jogador).
 - Recarregar a configuração sem derrubar ninguém (`SIGHUP`).
+- **Painel web**: adicionar, editar e remover servidores, aplicar na hora, ver status
+  (versão, jogadores, latência, MOTD colorido) e quem está jogando, com botão para desconectar.
+
+## Painel web
+
+Ligue em `admin.listen` (ex.: `0.0.0.0:8080`) e defina a senha na variável
+`PORTALFRAME_ADMIN_PASSWORD` (ou em `admin.password`). Abra `http://ip-do-proxy:8080`.
+
+- As alterações ficam num rascunho até você clicar em **Aplicar**. Ao aplicar, o
+  `config.yaml` é regravado e as rotas novas já valem, sem derrubar quem está jogando.
+- O botão **Testar** no editor faz um ping no servidor de destino antes de salvar.
+- **Desconectar** fecha a conexão do jogador (ele vê "conexão perdida": depois do
+  login a conexão é criptografada e o proxy não consegue mandar mensagem).
+- O painel regrava o YAML, então comentários feitos à mão no arquivo se perdem.
+- A seção `admin` não é editável pelo painel.
+- **Não exponha a porta do painel na internet.** Deixe-a acessível só na sua rede (ou via VPN).
 
 ## DNS (Cloudflare)
 
@@ -48,12 +64,15 @@ portalframe -config config.yaml -check
 ### Docker
 
 ```bash
-cp config.example.yaml config.yaml
+mkdir data && cp config.example.yaml data/config.yaml
+sudo chown -R 65534:65534 data   # o container roda como usuário sem privilégios e grava aqui
+echo 'PORTALFRAME_ADMIN_PASSWORD=troque-isto' > .env
 docker compose up -d --build
 ```
 
 O [compose.yaml](compose.yaml) usa `network_mode: host`, para o proxy enxergar o IP real dos jogadores.
-Recarregar a config: `docker kill -s HUP portalframe`.
+A pasta `data/` é montada com escrita porque o painel grava o `config.yaml` nela.
+Recarregar a config editada à mão: `docker kill -s HUP portalframe`.
 
 ### Binário num LXC (sem Docker)
 
@@ -61,18 +80,19 @@ Recarregar a config: `docker kill -s HUP portalframe`.
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o portalframe ./cmd/portalframe
 ```
 
-Copie o binário para o LXC e use a unit em [deploy/portalframe.service](deploy/portalframe.service).
-Recarregar a config: `systemctl reload portalframe`.
+Copie o binário para o LXC e use a unit em [deploy/portalframe.service](deploy/portalframe.service)
+(os passos de instalação estão no topo do arquivo). A config fica em `/var/lib/portalframe/config.yaml`
+e a senha do painel em `/etc/portalframe/env`.
+Recarregar a config editada à mão: `systemctl reload portalframe`.
 
 ## Desenvolvimento
 
 ```bash
 go test ./...
-go run ./cmd/portalframe -config config.example.yaml
+PORTALFRAME_ADMIN_PASSWORD=dev go run ./cmd/portalframe -config config.example.yaml
 ```
 
 ## Próximos passos
 
-1. Painel web: editar rotas e aplicar na hora, ver jogadores conectados por servidor.
-2. Integração com o Crafty Controller: importar servidores, ligar ao entrar, desligar quando vazio.
-3. Métricas Prometheus, histórico de sessões, ban por IP e por nick.
+1. Integração com o Crafty Controller: importar servidores, ligar ao entrar, desligar quando vazio.
+2. Métricas Prometheus, histórico de sessões, ban por IP e por nick.

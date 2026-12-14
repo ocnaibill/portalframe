@@ -1,3 +1,5 @@
 /portalframe
 /dist/
 /config.yaml
+/data/
+.env
