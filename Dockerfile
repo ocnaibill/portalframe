@@ -10,6 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}"
 FROM scratch
 COPY --from=build /out/portalframe /portalframe
 USER 65534:65534
-EXPOSE 25565
+# Assim `docker exec -it portalframe /portalframe users ...` já acha a configuração.
+ENV PORTALFRAME_CONFIG=/config/config.yaml
+EXPOSE 25565 8080
 ENTRYPOINT ["/portalframe"]
-CMD ["-config", "/config/config.yaml"]

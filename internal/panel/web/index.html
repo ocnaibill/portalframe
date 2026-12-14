@@ -10,15 +10,57 @@
 <body>
   <!-- Login -->
   <main id="login" class="login" hidden>
-    <form id="login-form" class="login-card">
+    <form id="login-form" class="login-card" autocomplete="on">
       <div class="brand brand-lg"><span class="brand-mark" aria-hidden="true"></span>portalframe</div>
       <p class="muted">Painel do proxy de Minecraft</p>
-      <label class="field">
-        <span>Senha</span>
-        <input id="login-password" type="password" autocomplete="current-password" required autofocus>
-      </label>
+      <div id="login-credentials">
+        <label class="field">
+          <span>Usuário</span>
+          <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label class="field">
+          <span>Senha</span>
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+      </div>
+      <div id="login-code" hidden>
+        <p class="muted small">Digite o código de 6 dígitos do seu app autenticador.</p>
+        <label class="field">
+          <span>Código</span>
+          <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*">
+        </label>
+      </div>
       <p id="login-error" class="error" hidden></p>
       <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+      <button id="login-back" class="btn btn-ghost btn-block" type="button" hidden>Voltar</button>
+    </form>
+  </main>
+
+  <!-- Configuração inicial -->
+  <main id="setup" class="login" hidden>
+    <form id="setup-form" class="login-card" autocomplete="off">
+      <div class="brand brand-lg"><span class="brand-mark" aria-hidden="true"></span>portalframe</div>
+      <h2 class="setup-title">Bem-vindo! Crie o primeiro acesso</h2>
+      <p class="muted small left">Por segurança, só quem tem acesso ao servidor consegue fazer isso: o <strong>código de configuração</strong> aparece no log do portalframe (ex.: <code>docker logs portalframe</code>).</p>
+      <label class="field">
+        <span>Código de configuração</span>
+        <input name="token" class="code-input" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" required>
+      </label>
+      <label class="field">
+        <span>Usuário</span>
+        <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      </label>
+      <label class="field">
+        <span>Senha</span>
+        <input name="password" type="password" autocomplete="new-password" required>
+        <small class="muted">Pelo menos 10 caracteres. Uma frase funciona bem.</small>
+      </label>
+      <label class="field">
+        <span>Repita a senha</span>
+        <input name="password2" type="password" autocomplete="new-password" required>
+      </label>
+      <p id="setup-error" class="error" hidden></p>
+      <button class="btn btn-primary btn-block" type="submit">Criar e entrar</button>
     </form>
   </main>
 
@@ -30,9 +72,11 @@
         <button class="tab active" data-tab="servers" role="tab">Servidores</button>
         <button class="tab" data-tab="players" role="tab">Jogadores <span id="players-count" class="pill">0</span></button>
         <button class="tab" data-tab="settings" role="tab">Configurações</button>
+        <button class="tab" data-tab="account" role="tab">Conta</button>
       </nav>
       <div class="topbar-right">
         <span id="meta" class="muted small"></span>
+        <span id="whoami" class="chip small"></span>
         <button id="logout" class="btn btn-ghost btn-sm">Sair</button>
       </div>
     </header>
@@ -112,6 +156,82 @@
             </label>
           </fieldset>
         </form>
+      </section>
+
+      <section id="tab-account" class="tab-panel" hidden>
+        <div class="section-head">
+          <div>
+            <h1>Conta</h1>
+            <p class="muted">Sua senha, verificação em duas etapas, sessões abertas e quem mais acessa o painel.</p>
+          </div>
+        </div>
+        <div class="settings">
+          <form id="password-form" class="card" autocomplete="off">
+            <h3>Trocar senha</h3>
+            <div class="row">
+              <label class="field"><span>Senha atual</span><input name="current" type="password" autocomplete="current-password" required></label>
+              <label class="field"><span>Senha nova</span><input name="new" type="password" autocomplete="new-password" required></label>
+              <label class="field"><span>Repita a nova</span><input name="new2" type="password" autocomplete="new-password" required></label>
+            </div>
+            <div class="form-foot">
+              <small class="muted">Ao trocar, suas outras sessões são encerradas.</small>
+              <button class="btn btn-primary" type="submit">Trocar senha</button>
+            </div>
+          </form>
+
+          <div class="card">
+            <h3>Verificação em duas etapas (2FA) <span id="totp-badge" class="tag"></span></h3>
+            <div id="totp-off">
+              <p class="muted small">Além da senha, pede um código do app autenticador do celular (Google Authenticator, Aegis, 2FAS, Bitwarden...). Mesmo que alguém descubra sua senha, não entra sem o celular.</p>
+              <button id="totp-start" class="btn btn-primary" type="button">Ligar 2FA</button>
+            </div>
+            <form id="totp-enroll" hidden autocomplete="off">
+              <ol class="steps">
+                <li>Abra o app autenticador e escaneie o QR code:</li>
+              </ol>
+              <div class="qr-wrap">
+                <img id="totp-qr" class="qr" alt="QR code do 2FA">
+                <div>
+                  <p class="muted small">Não consegue escanear? Digite a chave:</p>
+                  <code id="totp-secret" class="secret"></code>
+                </div>
+              </div>
+              <ol class="steps" start="2"><li>Digite o código que o app mostra:</li></ol>
+              <div class="input-row narrow">
+                <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" required>
+                <button class="btn btn-primary" type="submit">Confirmar</button>
+                <button id="totp-cancel" class="btn btn-ghost" type="button">Cancelar</button>
+              </div>
+            </form>
+            <form id="totp-on" hidden autocomplete="off">
+              <p class="muted small">O 2FA está ligado. Para desligar, confirme sua senha e um código do app.</p>
+              <div class="row">
+                <label class="field"><span>Senha</span><input name="password" type="password" autocomplete="current-password" required></label>
+                <label class="field"><span>Código</span><input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+              </div>
+              <button class="btn btn-ghost btn-danger" type="submit">Desligar 2FA</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Sessões abertas</h3>
+              <button id="revoke-others" class="btn btn-ghost btn-sm" type="button">Sair de todas as outras</button>
+            </div>
+            <div id="sessions-list" class="list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Usuários do painel</h3>
+            <div id="users-list" class="list"></div>
+            <form id="user-form" class="row add-user" autocomplete="off">
+              <label class="field"><span>Novo usuário</span><input name="username" autocapitalize="none" spellcheck="false" required></label>
+              <label class="field"><span>Senha inicial</span><input name="password" type="password" autocomplete="new-password" required></label>
+              <div class="field field-btn"><button class="btn btn-primary" type="submit">Adicionar</button></div>
+            </form>
+            <small class="muted">Todos os usuários têm acesso completo ao painel. Peça para a pessoa trocar a senha inicial no primeiro acesso.</small>
+          </div>
+        </div>
       </section>
     </main>
 

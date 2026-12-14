@@ -9,9 +9,11 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
+	"github.com/ocnaibill/portalframe/internal/auth"
 	"github.com/ocnaibill/portalframe/internal/config"
 	"github.com/ocnaibill/portalframe/internal/panel"
 	"github.com/ocnaibill/portalframe/internal/proxy"
@@ -20,6 +22,9 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "users" {
+		os.Exit(usersCommand(os.Args[2:]))
+	}
 	configPath := flag.String("config", envOr("PORTALFRAME_CONFIG", "config.yaml"), "arquivo de configuração")
 	check := flag.Bool("check", false, "só valida a configuração e sai")
 	showVersion := flag.Bool("version", false, "mostra a versão e sai")
@@ -36,10 +41,13 @@ func main() {
 		os.Exit(1)
 	}
 	cfg, _ := store.Current()
-	adminPassword := envOr("PORTALFRAME_ADMIN_PASSWORD", cfg.Admin.Password)
-	if cfg.Admin.Listen != "" && adminPassword == "" {
-		fmt.Fprintln(os.Stderr, "o painel (admin.listen) está ligado mas sem senha: defina PORTALFRAME_ADMIN_PASSWORD ou admin.password")
-		os.Exit(1)
+	var users *auth.Users
+	if cfg.Admin.Listen != "" {
+		users, err = auth.OpenUsers(usersPath(*configPath, cfg))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	if *check {
 		fmt.Printf("configuração ok: %d servidor(es)\n", len(cfg.Routes))
@@ -82,8 +90,15 @@ func main() {
 		}
 	}()
 
+	if cfg.Admin.Password != "" || os.Getenv("PORTALFRAME_ADMIN_PASSWORD") != "" {
+		log.Warn("admin.password e PORTALFRAME_ADMIN_PASSWORD não são mais usados: o painel agora tem usuários. Remova a senha antiga do arquivo/ambiente.")
+	}
 	if cfg.Admin.Listen != "" {
-		p := panel.New(store, srv, adminPassword, version, log)
+		p := panel.New(store, srv, users, version, log)
+		if tok := p.SetupToken(); tok != "" {
+			log.Warn("nenhum usuário no painel ainda: abra o painel e crie o primeiro com este código de configuração",
+				"codigo", tok, "painel", cfg.Admin.Listen)
+		}
 		go func() {
 			if err := p.Serve(ctx, cfg.Admin.Listen); err != nil {
 				log.Error("painel parou com erro", "listen", cfg.Admin.Listen, "err", err)
@@ -101,6 +116,18 @@ func main() {
 		os.Exit(1)
 	}
 	log.Info("portalframe encerrado")
+}
+
+// usersPath resolve o arquivo de usuários (relativo à pasta da configuração).
+func usersPath(configPath string, cfg *config.Config) string {
+	f := cfg.Admin.UsersFile
+	if f == "" {
+		f = "users.json"
+	}
+	if filepath.IsAbs(f) {
+		return f
+	}
+	return filepath.Join(filepath.Dir(configPath), f)
 }
 
 func setLevel(v *slog.LevelVar, s string) {

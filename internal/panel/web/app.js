@@ -36,6 +36,7 @@ class ApiError extends Error {
     super(body?.error || `Erro ${status}`);
     this.status = status;
     this.details = body?.details || [];
+    this.body = body || {};
   }
 }
 
@@ -48,7 +49,7 @@ async function api(method, path, body) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* sem corpo */ }
-  if (res.status === 401 && path !== "/api/login") {
+  if (res.status === 401 && !path.startsWith("/api/login") && !path.startsWith("/api/setup") && !path.startsWith("/api/account/password") && !path.startsWith("/api/account/2fa")) {
     showLogin();
     throw new ApiError(401, data);
   }
@@ -124,19 +125,37 @@ const sameJSON = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const isDirty = () => state.saved && !sameJSON(state.draft, state.saved.config);
 
 // ---------- telas ----------
-function showLogin() {
-  stopPolling();
-  $("#app").hidden = true;
-  $("#login").hidden = false;
-  $("#login-password").focus();
+function showScreen(id) {
+  for (const s of ["login", "setup", "app"]) $("#" + s).hidden = s !== id;
 }
 
-async function showApp() {
-  $("#login").hidden = true;
-  $("#app").hidden = false;
+function showLogin() {
+  stopPolling();
+  state.saved = null;
+  showScreen("login");
+  setLoginStep("credentials");
+}
+
+function showSetup() {
+  stopPolling();
+  showScreen("setup");
+  $("#setup-form").token.focus();
+}
+
+async function showApp(user) {
+  showScreen("app");
+  $("#whoami").textContent = user?.username || "";
   await loadConfig();
   await refreshOverview();
   startPolling();
+}
+
+// Decide a tela inicial: configuração (sem usuários), login ou o painel.
+async function boot() {
+  const s = await api("GET", "/api/session");
+  if (s.setup_required) return showSetup();
+  if (!s.authenticated) return showLogin();
+  return showApp(s.user);
 }
 
 async function loadConfig() {
@@ -456,21 +475,80 @@ for (const tab of $$(".tab")) {
   tab.addEventListener("click", () => {
     for (const t of $$(".tab")) t.classList.toggle("active", t === tab);
     for (const p of $$(".tab-panel")) p.hidden = p.id !== "tab-" + tab.dataset.tab;
+    if (tab.dataset.tab === "account") loadAccount().catch((e) => toast(e.message, "bad"));
   });
 }
 
-// ---------- login / logout ----------
-$("#login-form").addEventListener("submit", async (ev) => {
+// ---------- login ----------
+const loginForm = $("#login-form");
+
+function setLoginStep(step) {
+  const code = step === "code";
+  $("#login-credentials").hidden = code;
+  $("#login-code").hidden = !code;
+  $("#login-back").hidden = !code;
+  loginForm.code.required = code;
+  if (!code) loginForm.code.value = "";
+  (code ? loginForm.code : (loginForm.username.value ? loginForm.password : loginForm.username)).focus();
+}
+
+function formError(el, e) {
+  el.textContent = e ? [e.message, ...(e.details || [])].join("\n") : "";
+  el.hidden = !e;
+}
+
+loginForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const err = $("#login-error");
-  err.hidden = true;
+  formError(err, null);
+  const btn = loginForm.querySelector("[type=submit]");
+  btn.disabled = true;
   try {
-    await api("POST", "/api/login", { password: $("#login-password").value });
-    $("#login-password").value = "";
-    await showApp();
+    await api("POST", "/api/login", {
+      username: loginForm.username.value,
+      password: loginForm.password.value,
+      code: loginForm.code.value,
+    });
+    loginForm.password.value = "";
+    loginForm.code.value = "";
+    await boot();
   } catch (e) {
-    err.textContent = e.message;
-    err.hidden = false;
+    if (e.body.need_code) {
+      const wasCodeStep = !$("#login-code").hidden;
+      setLoginStep("code");
+      if (wasCodeStep) { formError(err, e); loginForm.code.select(); }
+    } else {
+      setLoginStep("credentials");
+      formError(err, e);
+      loginForm.password.select();
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("#login-back").addEventListener("click", () => { formError($("#login-error"), null); setLoginStep("credentials"); });
+
+// ---------- configuração inicial ----------
+const setupForm = $("#setup-form");
+setupForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const err = $("#setup-error");
+  formError(err, null);
+  if (setupForm.password.value !== setupForm.password2.value) {
+    formError(err, new Error("As senhas não conferem."));
+    return;
+  }
+  try {
+    await api("POST", "/api/setup", {
+      token: setupForm.token.value,
+      username: setupForm.username.value,
+      password: setupForm.password.value,
+    });
+    setupForm.reset();
+    await boot();
+  } catch (e) {
+    formError(err, e);
   }
 });
 
@@ -480,5 +558,134 @@ $("#logout").addEventListener("click", async () => {
   showLogin();
 });
 
+// ---------- conta ----------
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
+
+function describeAgent(ua) {
+  if (!ua) return "Navegador desconhecido";
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Navegador";
+  const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${browser} no ${os}` : browser;
+}
+
+async function loadAccount() {
+  const a = await api("GET", "/api/account");
+  state.account = a;
+
+  const badge = $("#totp-badge");
+  badge.textContent = a.totp ? "ligado" : "desligado";
+  badge.className = "tag " + (a.totp ? "tag-ok" : "tag-off");
+  $("#totp-off").hidden = a.totp || !$("#totp-enroll").hidden;
+  $("#totp-on").hidden = !a.totp;
+  if (a.totp) $("#totp-enroll").hidden = true;
+
+  $("#sessions-list").replaceChildren(...a.sessions.map((s) => h("div", { class: "list-item" },
+    h("div", { class: "grow" },
+      h("div", { class: "title" }, describeAgent(s.user_agent), s.current ? h("span", { class: "tag tag-accent" }, "esta sessão") : null),
+      h("div", { class: "sub" }, `IP ${s.ip} · entrou ${fmtDate(s.created)} · ativa ${fmtDate(s.last_seen)}`)),
+    s.current ? null : h("button", { class: "btn btn-ghost btn-sm btn-danger", onclick: () => revokeSession(s) }, "Encerrar"))));
+  $("#revoke-others").disabled = a.sessions.length < 2;
+
+  $("#users-list").replaceChildren(...a.users.map((u) => h("div", { class: "list-item" },
+    h("span", { class: "avatar", style: { background: avatarColor(u.username) } }, u.username.slice(0, 1).toUpperCase()),
+    h("div", { class: "grow" },
+      h("div", { class: "title" }, u.username,
+        u.username === a.username ? h("span", { class: "tag tag-accent" }, "você") : null,
+        u.totp ? h("span", { class: "tag tag-ok" }, "2FA") : h("span", { class: "tag tag-off" }, "sem 2FA")),
+      h("div", { class: "sub" }, `criado ${fmtDate(u.created_at)} · último login ${u.last_login ? fmtDate(u.last_login) : "nunca"}`)),
+    u.username === a.username ? null : h("button", { class: "btn btn-ghost btn-sm btn-danger", onclick: () => removeUser(u.username) }, "Remover"))));
+}
+
+async function revokeSession(s) {
+  try {
+    await api("DELETE", `/api/account/sessions/${encodeURIComponent(s.id)}`);
+    toast("Sessão encerrada.", "ok");
+  } catch (e) { toast(e.message, "bad"); }
+  loadAccount();
+}
+
+$("#revoke-others").addEventListener("click", async () => {
+  if (!confirm("Encerrar todas as suas outras sessões? Elas vão precisar fazer login de novo.")) return;
+  try {
+    const r = await api("POST", "/api/account/sessions/revoke-others");
+    toast(`${r.revoked} sessão(ões) encerrada(s).`, "ok");
+  } catch (e) { toast(e.message, "bad"); }
+  loadAccount();
+});
+
+async function removeUser(name) {
+  if (!confirm(`Remover o usuário “${name}”? As sessões dele são encerradas na hora.`)) return;
+  try {
+    await api("DELETE", `/api/users/${encodeURIComponent(name)}`);
+    toast(`Usuário ${name} removido.`, "ok");
+  } catch (e) { toast(e.message, "bad"); }
+  loadAccount();
+}
+
+const userForm = $("#user-form");
+userForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("POST", "/api/users", { username: userForm.username.value, password: userForm.password.value });
+    toast(`Usuário ${userForm.username.value.trim().toLowerCase()} criado.`, "ok");
+    userForm.reset();
+  } catch (e) { toast(e.message, "bad"); }
+  loadAccount();
+});
+
+const pwForm = $("#password-form");
+pwForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (pwForm.new.value !== pwForm.new2.value) { toast("As senhas novas não conferem.", "bad"); return; }
+  try {
+    const r = await api("POST", "/api/account/password", { current: pwForm.current.value, new: pwForm.new.value });
+    pwForm.reset();
+    toast(r.revoked ? `Senha trocada. ${r.revoked} outra(s) sessão(ões) encerrada(s).` : "Senha trocada.", "ok");
+  } catch (e) { toast(e.message, "bad"); }
+  loadAccount();
+});
+
+$("#totp-start").addEventListener("click", async () => {
+  try {
+    const r = await api("POST", "/api/account/2fa/start");
+    $("#totp-qr").src = r.qr;
+    $("#totp-secret").textContent = r.secret.match(/.{1,4}/g).join(" ");
+    $("#totp-off").hidden = true;
+    $("#totp-enroll").hidden = false;
+    $("#totp-enroll").code.value = "";
+    $("#totp-enroll").code.focus();
+  } catch (e) { toast(e.message, "bad"); }
+});
+
+$("#totp-cancel").addEventListener("click", () => {
+  $("#totp-enroll").hidden = true;
+  $("#totp-qr").removeAttribute("src");
+  $("#totp-secret").textContent = "";
+  loadAccount();
+});
+
+$("#totp-enroll").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("POST", "/api/account/2fa/enable", { code: ev.target.code.value });
+    $("#totp-enroll").hidden = true;
+    $("#totp-qr").removeAttribute("src");
+    $("#totp-secret").textContent = "";
+    toast("2FA ligado! A partir de agora o login pede o código do app.", "ok");
+  } catch (e) { toast(e.message, "bad"); ev.target.code.select(); }
+  loadAccount();
+});
+
+$("#totp-on").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!confirm("Desligar o 2FA? Sua conta fica protegida só pela senha.")) return;
+  try {
+    await api("POST", "/api/account/2fa/disable", { password: ev.target.password.value, code: ev.target.code.value });
+    ev.target.reset();
+    toast("2FA desligado.", "ok");
+  } catch (e) { toast(e.message, "bad"); }
+  loadAccount();
+});
+
 // ---------- início ----------
-showApp().catch((e) => { if (e.status !== 401) toast(e.message, "bad"); });
+boot().catch((e) => { if (e.status !== 401) toast(e.message, "bad"); });

@@ -9,10 +9,13 @@ listen: ":25565"
 log_level: info
 
 # Painel web. Deixe listen vazio para desligar.
-# A senha pode vir daqui ou (melhor) da variável PORTALFRAME_ADMIN_PASSWORD.
+# No primeiro acesso o painel pede um código de configuração que aparece no log,
+# para criar o primeiro usuário. As contas ficam em users_file (padrão: users.json,
+# na mesma pasta deste arquivo).
 # Não exponha o painel na internet: deixe acessível só na sua rede.
 admin:
   listen: "0.0.0.0:8080"
+  # users_file: users.json
 
 timeouts:
   handshake: 5s # tempo para o cliente dizer a que servidor quer ir

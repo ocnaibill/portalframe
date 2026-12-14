@@ -29,11 +29,11 @@ repassa os bytes sem mexer em nada. Por isso:
 - Recarregar a configuração sem derrubar ninguém (`SIGHUP`).
 - **Painel web**: adicionar, editar e remover servidores, aplicar na hora, ver status
   (versão, jogadores, latência, MOTD colorido) e quem está jogando, com botão para desconectar.
+- **Login no painel** com vários usuários, 2FA opcional e bloqueio contra força bruta.
 
 ## Painel web
 
-Ligue em `admin.listen` (ex.: `0.0.0.0:8080`) e defina a senha na variável
-`PORTALFRAME_ADMIN_PASSWORD` (ou em `admin.password`). Abra `http://ip-do-proxy:8080`.
+Ligue em `admin.listen` (ex.: `0.0.0.0:8080`) e abra `http://ip-do-proxy:8080`.
 
 - As alterações ficam num rascunho até você clicar em **Aplicar**. Ao aplicar, o
   `config.yaml` é regravado e as rotas novas já valem, sem derrubar quem está jogando.
@@ -43,6 +43,36 @@ Ligue em `admin.listen` (ex.: `0.0.0.0:8080`) e defina a senha na variável
 - O painel regrava o YAML, então comentários feitos à mão no arquivo se perdem.
 - A seção `admin` não é editável pelo painel.
 - **Não exponha a porta do painel na internet.** Deixe-a acessível só na sua rede (ou via VPN).
+
+### Login e segurança
+
+- **Primeiro acesso:** sem nenhum usuário, o painel pede um **código de configuração**
+  que aparece no log do portalframe (`docker logs portalframe`). Só quem tem acesso
+  ao servidor consegue criar a primeira conta. O código muda a cada reinício.
+- **Usuários:** cada pessoa tem seu usuário e senha (mínimo de 10 caracteres). As senhas
+  são guardadas com bcrypt em `users.json` (permissão 0600), na pasta da configuração.
+- **2FA:** na aba **Conta**, dá para ligar a verificação em duas etapas com qualquer app
+  autenticador (TOTP). Um código não pode ser usado duas vezes.
+- **Força bruta:** depois de 5 erros seguidos (por IP e por usuário), o login fica
+  bloqueado por 30 s, e o tempo dobra a cada erro novo (até 15 min).
+- **Sessões:** cookie `HttpOnly` e `SameSite=Strict`, que expira depois de 12 h sem uso
+  ou 7 dias no total. Na aba **Conta** você vê suas sessões abertas e pode encerrá-las.
+  Trocar a senha encerra as outras sessões. Reiniciar o portalframe desloga todo mundo.
+- Todo login, erro de senha e mudança de conta fica registrado no log, com o IP.
+
+### Recuperar o acesso
+
+Se esquecer a senha ou perder o celular do 2FA, use o terminal da máquina:
+
+```bash
+docker exec -it portalframe /portalframe users list
+docker exec -it portalframe /portalframe users passwd <usuário>
+docker exec -it portalframe /portalframe users reset-2fa <usuário>
+```
+
+Fora do Docker: `portalframe users -config /caminho/config.yaml <comando>`. Os comandos
+são `list`, `add`, `passwd`, `reset-2fa` e `remove`. O portalframe em execução percebe a
+mudança sozinho.
 
 ## DNS (Cloudflare)
 
@@ -66,12 +96,12 @@ portalframe -config config.yaml -check
 ```bash
 mkdir data && cp config.example.yaml data/config.yaml
 sudo chown -R 65534:65534 data   # o container roda como usuário sem privilégios e grava aqui
-echo 'PORTALFRAME_ADMIN_PASSWORD=troque-isto' > .env
 docker compose up -d --build
+docker logs portalframe | grep codigo   # código para criar o primeiro usuário do painel
 ```
 
 O [compose.yaml](compose.yaml) usa `network_mode: host`, para o proxy enxergar o IP real dos jogadores.
-A pasta `data/` é montada com escrita porque o painel grava o `config.yaml` nela.
+A pasta `data/` é montada com escrita porque o painel grava nela o `config.yaml` e o `users.json`.
 Recarregar a config editada à mão: `docker kill -s HUP portalframe`.
 
 ### Binário num LXC (sem Docker)
@@ -81,15 +111,14 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o portalframe ./cmd/portalframe
 ```
 
 Copie o binário para o LXC e use a unit em [deploy/portalframe.service](deploy/portalframe.service)
-(os passos de instalação estão no topo do arquivo). A config fica em `/var/lib/portalframe/config.yaml`
-e a senha do painel em `/etc/portalframe/env`.
+(os passos de instalação estão no topo do arquivo). A config e os usuários ficam em `/var/lib/portalframe/`.
 Recarregar a config editada à mão: `systemctl reload portalframe`.
 
 ## Desenvolvimento
 
 ```bash
 go test ./...
-PORTALFRAME_ADMIN_PASSWORD=dev go run ./cmd/portalframe -config config.example.yaml
+go run ./cmd/portalframe -config config.example.yaml
 ```
 
 ## Próximos passos

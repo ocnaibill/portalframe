@@ -189,10 +189,35 @@ fieldset .muted.small { margin: 0 0 14px; }
 .toast.bad { border-left-color: var(--bad); }
 .toast.ok { border-left-color: var(--ok); }
 
+/* ---- login / setup / conta ---- */
+.left { text-align: left; }
+.setup-title { font-size: 17px; margin: 18px 0 8px; }
+.login-card .btn-block + .btn-block { margin-top: 8px; }
+.code-input { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; font-size: 16px; }
+h3 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 4px; }
+.card-head h3 { margin: 0; }
+.form-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tag-ok { background: rgba(52, 211, 153, .12); color: var(--ok); }
+.tag-off { background: var(--surface-2); color: var(--muted); }
+.steps { padding-left: 20px; margin: 4px 0 10px; }
+.qr-wrap { display: flex; gap: 18px; align-items: center; margin: 0 0 14px; flex-wrap: wrap; }
+.qr { width: 168px; height: 168px; border-radius: 8px; background: #fff; padding: 4px; image-rendering: pixelated; }
+.secret { display: block; word-break: break-all; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; max-width: 320px; user-select: all; }
+.input-row.narrow { max-width: 420px; }
+.list { display: flex; flex-direction: column; margin: 8px 0 14px; }
+.list-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.list-item:last-child { border-bottom: 0; }
+.list-item .grow { flex: 1; min-width: 0; }
+.list-item .title { font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.list-item .sub { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field-btn { justify-content: flex-end; flex: 0 0 auto; }
+#whoami:empty { display: none; }
+
 @media (max-width: 720px) {
   .topbar { flex-wrap: wrap; gap: 10px 16px; padding: 10px 14px; }
   .tabs { order: 3; width: 100%; overflow-x: auto; }
-  #meta { display: none; }
+  #meta, #whoami { display: none; }
   .content { padding: 20px 14px 120px; }
   .section-head { flex-direction: column; align-items: stretch; }
   .grid { grid-template-columns: 1fr; }

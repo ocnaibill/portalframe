@@ -4,11 +4,7 @@ package panel
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -20,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ocnaibill/portalframe/internal/auth"
 	"github.com/ocnaibill/portalframe/internal/config"
 	"github.com/ocnaibill/portalframe/internal/protocol"
 	"github.com/ocnaibill/portalframe/internal/proxy"
@@ -30,7 +27,6 @@ var webFS embed.FS
 
 const (
 	cookieName   = "portalframe_session"
-	sessionTTL   = 7 * 24 * time.Hour
 	csrfHeader   = "X-Portalframe"
 	statusTTL    = 5 * time.Second
 	statusLimit  = 2 * time.Second
@@ -44,30 +40,49 @@ type Proxy interface {
 }
 
 type Panel struct {
-	store    *config.Store
-	proxy    Proxy
-	password [32]byte // sha256 da senha, para comparar em tempo constante
-	version  string
-	started  time.Time
-	log      *slog.Logger
+	store   *config.Store
+	proxy   Proxy
+	version string
+	started time.Time
+	log     *slog.Logger
 
-	mu     sync.Mutex
-	tokens map[string]time.Time
+	users    *auth.Users
+	sessions *auth.Sessions
+	throttle *auth.Throttle
+	totp     *auth.TOTPGuard
+
+	mu          sync.Mutex
+	setupToken  string            // código para criar o primeiro usuário (vazio se já existe usuário)
+	pendingTOTP map[string]string // usuário -> segredo aguardando confirmação
 
 	status *statusCache
 }
 
-func New(store *config.Store, p Proxy, password, version string, log *slog.Logger) *Panel {
-	return &Panel{
-		store:    store,
-		proxy:    p,
-		password: sha256.Sum256([]byte(password)),
-		version:  version,
-		started:  time.Now(),
-		log:      log,
-		tokens:   map[string]time.Time{},
-		status:   newStatusCache(),
+func New(store *config.Store, p Proxy, users *auth.Users, version string, log *slog.Logger) *Panel {
+	pn := &Panel{
+		store:       store,
+		proxy:       p,
+		version:     version,
+		started:     time.Now(),
+		log:         log,
+		users:       users,
+		sessions:    auth.NewSessions(),
+		throttle:    auth.NewThrottle(),
+		totp:        auth.NewTOTPGuard(),
+		pendingTOTP: map[string]string{},
+		status:      newStatusCache(),
 	}
+	if users.Count() == 0 {
+		pn.setupToken = newSetupToken()
+	}
+	return pn
+}
+
+// SetupToken devolve o código de configuração inicial, ou "" se já existe usuário.
+func (p *Panel) SetupToken() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.setupToken
 }
 
 // Handler devolve o http.Handler do painel.
@@ -76,13 +91,29 @@ func (p *Panel) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(static))
 
+	// sem login
+	mux.HandleFunc("GET /api/session", p.handleSession)
+	mux.HandleFunc("POST /api/setup", p.handleSetup)
 	mux.HandleFunc("POST /api/login", p.handleLogin)
 	mux.HandleFunc("POST /api/logout", p.handleLogout)
+
+	// proxy
 	mux.Handle("GET /api/config", p.auth(p.handleGetConfig))
 	mux.Handle("PUT /api/config", p.auth(p.handlePutConfig))
 	mux.Handle("GET /api/overview", p.auth(p.handleOverview))
 	mux.Handle("DELETE /api/sessions/{id}", p.auth(p.handleKick))
 	mux.Handle("POST /api/test-backend", p.auth(p.handleTestBackend))
+
+	// conta e usuários
+	mux.Handle("GET /api/account", p.auth(p.handleAccount))
+	mux.Handle("POST /api/account/password", p.auth(p.handleChangePassword))
+	mux.Handle("POST /api/account/2fa/start", p.auth(p.handleTOTPStart))
+	mux.Handle("POST /api/account/2fa/enable", p.auth(p.handleTOTPEnable))
+	mux.Handle("POST /api/account/2fa/disable", p.auth(p.handleTOTPDisable))
+	mux.Handle("DELETE /api/account/sessions/{id}", p.auth(p.handleRevokeSession))
+	mux.Handle("POST /api/account/sessions/revoke-others", p.auth(p.handleRevokeOthers))
+	mux.Handle("POST /api/users", p.auth(p.handleCreateUser))
+	mux.Handle("DELETE /api/users/{name}", p.auth(p.handleDeleteUser))
 	return securityHeaders(mux)
 }
 
@@ -108,83 +139,11 @@ func (p *Panel) Serve(ctx context.Context, addr string) error {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
-	})
-}
-
-// ---- autenticação ----
-
-func (p *Panel) handleLogin(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Password string `json:"password"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
-	sum := sha256.Sum256([]byte(body.Password))
-	if subtle.ConstantTimeCompare(sum[:], p.password[:]) != 1 {
-		p.log.Warn("painel: senha errada", "ip", clientIP(r))
-		time.Sleep(time.Second) // atrasa quem tenta adivinhar
-		writeError(w, http.StatusUnauthorized, "Senha incorreta.")
-		return
-	}
-	tok := make([]byte, 32)
-	rand.Read(tok)
-	token := hex.EncodeToString(tok)
-
-	p.mu.Lock()
-	now := time.Now()
-	for t, exp := range p.tokens { // aproveita para limpar sessões vencidas
-		if now.After(exp) {
-			delete(p.tokens, t)
-		}
-	}
-	p.tokens[token] = now.Add(sessionTTL)
-	p.mu.Unlock()
-
-	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: token, Path: "/",
-		HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: r.TLS != nil, MaxAge: int(sessionTTL.Seconds()),
-	})
-	p.log.Info("painel: login", "ip", clientIP(r))
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (p *Panel) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(cookieName); err == nil {
-		p.mu.Lock()
-		delete(p.tokens, c.Value)
-		p.mu.Unlock()
-	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1})
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-// auth exige uma sessão válida. Requisições que mudam algo também precisam
-// do cabeçalho X-Portalframe, que um site de terceiros não consegue mandar.
-func (p *Panel) auth(fn http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(cookieName)
-		ok := false
-		if err == nil {
-			p.mu.Lock()
-			exp, found := p.tokens[c.Value]
-			ok = found && time.Now().Before(exp)
-			p.mu.Unlock()
-		}
-		if !ok {
-			writeError(w, http.StatusUnauthorized, "Faça login.")
-			return
-		}
-		if r.Method != http.MethodGet && r.Header.Get(csrfHeader) != "1" {
-			writeError(w, http.StatusForbidden, "Requisição sem o cabeçalho do painel.")
-			return
-		}
-		fn(w, r)
 	})
 }
 

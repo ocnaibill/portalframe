@@ -66,7 +66,11 @@ type Config struct {
 type Admin struct {
 	// Listen é o endereço do painel (ex.: "0.0.0.0:8080"). Vazio desliga o painel.
 	Listen string `yaml:"listen,omitempty"`
-	// Password é a senha do painel. A variável PORTALFRAME_ADMIN_PASSWORD tem prioridade.
+	// UsersFile é o arquivo com as contas do painel. Caminho relativo é
+	// relativo à pasta do arquivo de configuração. Padrão: users.json.
+	UsersFile string `yaml:"users_file,omitempty"`
+	// Password era a senha única das versões antigas. Não é mais usada:
+	// fica aqui só para avisar quem ainda tem ela no arquivo.
 	Password string `yaml:"password,omitempty"`
 }
 
