@@ -87,9 +87,13 @@ func (p *Panel) SetupToken() string {
 
 // Handler devolve o http.Handler do painel.
 func (p *Panel) Handler() http.Handler {
-	static, _ := fs.Sub(webFS, "web")
+	root, _ := fs.Sub(webFS, "web")
+	static, err := loadStatic(root)
+	if err != nil {
+		panic(err) // arquivos embutidos no binário: só falha se o build estiver quebrado
+	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(static))
+	mux.Handle("GET /", static)
 
 	// sem login
 	mux.HandleFunc("GET /api/session", p.handleSession)

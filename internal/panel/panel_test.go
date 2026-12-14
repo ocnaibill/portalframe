@@ -169,10 +169,34 @@ func TestStaticFiles(t *testing.T) {
 		if err != nil || res.StatusCode != 200 {
 			t.Fatalf("%s: %v %v", p, err, res.StatusCode)
 		}
+		res.Body.Close()
 		if res.Header.Get("Content-Security-Policy") == "" {
 			t.Fatalf("%s sem CSP", p)
 		}
-		res.Body.Close()
+		if res.Header.Get("Cache-Control") != "no-cache" || res.Header.Get("ETag") == "" {
+			t.Fatalf("%s precisa de no-cache e ETag, veio %q %q", p, res.Header.Get("Cache-Control"), res.Header.Get("ETag"))
+		}
+		// Com o mesmo ETag, responde 304 (não baixa de novo).
+		req, _ := http.NewRequest("GET", ts.URL+p, nil)
+		req.Header.Set("If-None-Match", res.Header.Get("ETag"))
+		res2, _ := c.Do(req)
+		res2.Body.Close()
+		if res2.StatusCode != 304 {
+			t.Fatalf("%s com ETag igual deveria dar 304, deu %d", p, res2.StatusCode)
+		}
+	}
+
+	// O index aponta para versões dos arquivos, para nunca misturar JS antigo com HTML novo.
+	res, _ := c.Get(ts.URL + "/")
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	for _, want := range []string{`src="app.js?v=`, `href="style.css?v=`, `href="favicon.svg?v=`} {
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("index.html sem %s", want)
+		}
+	}
+	if res, _ := c.Get(ts.URL + "/nao-existe.js"); res.StatusCode != 404 {
+		t.Fatalf("arquivo inexistente deveria dar 404, deu %d", res.StatusCode)
 	}
 }
 
