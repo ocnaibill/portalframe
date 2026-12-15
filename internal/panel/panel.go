@@ -56,6 +56,7 @@ type Panel struct {
 	pendingTOTP map[string]string // usuário -> segredo aguardando confirmação
 
 	status *statusCache
+	skins  *skinCache
 }
 
 func New(store *config.Store, p Proxy, users *auth.Users, version string, log *slog.Logger) *Panel {
@@ -71,6 +72,7 @@ func New(store *config.Store, p Proxy, users *auth.Users, version string, log *s
 		totp:        auth.NewTOTPGuard(),
 		pendingTOTP: map[string]string{},
 		status:      newStatusCache(),
+		skins:       newSkinCache(),
 	}
 	if users.Count() == 0 {
 		pn.setupToken = newSetupToken()
@@ -107,6 +109,7 @@ func (p *Panel) Handler() http.Handler {
 	mux.Handle("GET /api/overview", p.auth(p.handleOverview))
 	mux.Handle("DELETE /api/sessions/{id}", p.auth(p.handleKick))
 	mux.Handle("POST /api/test-backend", p.auth(p.handleTestBackend))
+	mux.Handle("GET /api/skins/{name}", p.auth(p.handleSkin))
 
 	// conta e usuários
 	mux.Handle("GET /api/account", p.auth(p.handleAccount))

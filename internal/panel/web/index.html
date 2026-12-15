@@ -4,290 +4,364 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>portalframe</title>
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="portal.gif" type="image/gif">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Ícones (linhas retas, cantos vivos) -->
+  <svg width="0" height="0" class="sprite" aria-hidden="true">
+    <symbol id="i-servers" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7"/><rect x="3" y="13" width="18" height="7"/><path d="M7 7.5h1M7 16.5h1"/></symbol>
+    <symbol id="i-players" viewBox="0 0 24 24"><rect x="6" y="3" width="8" height="8"/><path d="M2 21v-3a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v3"/><path d="M17 3.5a4 4 0 0 1 0 7M22 21v-3a4 4 0 0 0-3-3.9"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><rect x="14" y="4" width="4" height="4"/><rect x="8" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/></symbol>
+    <symbol id="i-account" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="8"/><path d="M4 21v-3a4 4 0 0 1 4-4h5"/><rect x="15" y="16" width="6" height="5"/><path d="M16.5 16v-1.5a1.5 1.5 0 0 1 3 0V16"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h6M14 7h6M4 17h10M18 17h2"/><rect x="10" y="5" width="4" height="4"/><rect x="14" y="15" width="4" height="4"/></symbol>
+    <symbol id="i-ping" viewBox="0 0 24 24"><path d="M4 20v-3M9 20v-6M14 20v-9M19 20V5"/></symbol>
+    <symbol id="i-ok" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18"/><path d="M7.5 12l3 3 6-6"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18"/><path d="M12 7v6M12 16v1.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18"/><path d="M12 11v6M12 7v1.5"/></symbol>
+    <symbol id="i-pending" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18"/><path d="M8 8h8M8 12h5"/><path d="M15 15v2.5h2"/></symbol>
+  </svg>
+
   <!-- Login -->
   <main id="login" class="login" hidden>
     <form id="login-form" class="login-card" autocomplete="on">
-      <div class="brand brand-lg"><span class="brand-mark" aria-hidden="true"></span>portalframe</div>
-      <p class="muted">Painel do proxy de Minecraft</p>
-      <div id="login-credentials">
-        <label class="field">
-          <span>Usuário</span>
-          <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-        </label>
-        <label class="field">
-          <span>Senha</span>
-          <input name="password" type="password" autocomplete="current-password" required>
-        </label>
+      <div class="login-head">
+        <div class="brand"><span class="brand-mark"><img src="portal.gif" alt="" width="20" height="20"></span><span class="brand-name">portalframe</span></div>
+        <span class="brand-sub">Painel do proxy Minecraft Java</span>
       </div>
-      <div id="login-code" hidden>
-        <p class="muted small">Digite o código de 6 dígitos do seu app autenticador.</p>
-        <label class="field">
-          <span>Código</span>
-          <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*">
-        </label>
+      <div class="login-body">
+        <div id="login-credentials" class="stack">
+          <label class="field">
+            <span>Usuário</span>
+            <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          </label>
+          <label class="field">
+            <span>Senha</span>
+            <input name="password" type="password" autocomplete="current-password" required>
+          </label>
+        </div>
+        <div id="login-code" class="stack" hidden>
+          <p class="muted">Digite o código de 6 dígitos do seu app autenticador.</p>
+          <label class="field">
+            <span>Código</span>
+            <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]*">
+          </label>
+        </div>
+        <p id="login-error" class="error" hidden></p>
+        <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+        <button id="login-back" class="btn btn-block" type="button" hidden>Voltar</button>
       </div>
-      <p id="login-error" class="error" hidden></p>
-      <button class="btn btn-primary btn-block" type="submit">Entrar</button>
-      <button id="login-back" class="btn btn-ghost btn-block" type="button" hidden>Voltar</button>
     </form>
   </main>
 
   <!-- Configuração inicial -->
   <main id="setup" class="login" hidden>
     <form id="setup-form" class="login-card" autocomplete="off">
-      <div class="brand brand-lg"><span class="brand-mark" aria-hidden="true"></span>portalframe</div>
-      <h2 class="setup-title">Bem-vindo! Crie o primeiro acesso</h2>
-      <p class="muted small left">Por segurança, só quem tem acesso ao servidor consegue fazer isso: o <strong>código de configuração</strong> aparece no log do portalframe (ex.: <code>docker logs portalframe</code>).</p>
-      <label class="field">
-        <span>Código de configuração</span>
-        <input name="token" class="code-input" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" required>
-      </label>
-      <label class="field">
-        <span>Usuário</span>
-        <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-      </label>
-      <label class="field">
-        <span>Senha</span>
-        <input name="password" type="password" autocomplete="new-password" required>
-        <small class="muted">Pelo menos 10 caracteres. Uma frase funciona bem.</small>
-      </label>
-      <label class="field">
-        <span>Repita a senha</span>
-        <input name="password2" type="password" autocomplete="new-password" required>
-      </label>
-      <p id="setup-error" class="error" hidden></p>
-      <button class="btn btn-primary btn-block" type="submit">Criar e entrar</button>
+      <div class="login-head">
+        <div class="brand"><span class="brand-mark"><img src="portal.gif" alt="" width="20" height="20"></span><span class="brand-name">portalframe</span></div>
+        <span class="brand-sub">Painel do proxy Minecraft Java</span>
+      </div>
+      <div class="login-body">
+        <h2 class="setup-title">Bem-vindo! Crie o primeiro acesso</h2>
+        <p class="muted">Por segurança, só quem tem acesso ao servidor consegue fazer isso: o <strong>código de configuração</strong> aparece no log do portalframe (ex.: <code>docker logs portalframe</code>).</p>
+        <label class="field">
+          <span>Código de configuração</span>
+          <input name="token" class="code-input" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" spellcheck="false" required>
+        </label>
+        <label class="field">
+          <span>Usuário</span>
+          <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <label class="field">
+          <span>Senha</span>
+          <input name="password" type="password" autocomplete="new-password" required>
+          <small class="hint">Pelo menos 10 caracteres. Uma frase funciona bem.</small>
+        </label>
+        <label class="field">
+          <span>Repita a senha</span>
+          <input name="password2" type="password" autocomplete="new-password" required>
+        </label>
+        <p id="setup-error" class="error" hidden></p>
+        <button class="btn btn-primary btn-block" type="submit">Criar e entrar</button>
+      </div>
     </form>
   </main>
 
   <!-- App -->
-  <div id="app" hidden>
-    <header class="topbar">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>portalframe</div>
-      <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="servers" role="tab">Servidores</button>
-        <button class="tab" data-tab="players" role="tab">Jogadores <span id="players-count" class="pill">0</span></button>
-        <button class="tab" data-tab="settings" role="tab">Configurações</button>
-        <button class="tab" data-tab="account" role="tab">Conta</button>
-      </nav>
-      <div class="topbar-right">
-        <span id="meta" class="muted small"></span>
-        <span id="whoami" class="chip small"></span>
-        <button id="logout" class="btn btn-ghost btn-sm">Sair</button>
+  <div id="app" class="shell" hidden>
+    <aside class="sidebar">
+      <div>
+        <div class="side-brand">
+          <div class="brand"><span class="brand-mark"><img src="portal.gif" alt="" width="20" height="20"></span><span class="brand-name">portalframe</span></div>
+          <span class="brand-sub">Proxy Minecraft Java</span>
+          <button id="logout-mobile" class="btn btn-xs mobile-only" type="button">Sair</button>
+        </div>
+        <nav class="side-nav" role="tablist" aria-orientation="vertical" aria-label="Seções do painel">
+          <button class="tab active" data-tab="servers" role="tab" aria-selected="true">
+            <span class="tab-label"><svg class="icon"><use href="#i-servers"/></svg>Servidores</span>
+            <span id="servers-count" class="count">0</span>
+          </button>
+          <button class="tab" data-tab="players" role="tab" aria-selected="false">
+            <span class="tab-label"><svg class="icon"><use href="#i-players"/></svg>Jogadores</span>
+            <span id="players-count" class="count count-chip zero">0</span>
+          </button>
+          <button class="tab" data-tab="settings" role="tab" aria-selected="false">
+            <span class="tab-label"><svg class="icon"><use href="#i-settings"/></svg>Configurações</span>
+          </button>
+          <button class="tab" data-tab="account" role="tab" aria-selected="false">
+            <span class="tab-label"><svg class="icon"><use href="#i-account"/></svg>Conta</span>
+          </button>
+        </nav>
       </div>
-    </header>
-
-    <main class="content">
-      <section id="tab-servers" class="tab-panel">
-        <div class="section-head">
-          <div>
-            <h1>Servidores</h1>
-            <p class="muted">Cada endereço leva a um servidor da sua rede. Os jogadores só digitam o endereço, sem porta.</p>
-          </div>
-          <button id="add-server" class="btn btn-primary">+ Novo servidor</button>
+      <div class="side-foot">
+        <div class="proxy-status">
+          <span class="line ok-text"><span class="sq ok" aria-hidden="true"></span><span id="status-port">Porta ativa</span></span>
+          <span id="status-uptime" class="line muted"></span>
+          <span id="status-version" class="line faint"></span>
         </div>
-        <div id="servers" class="grid"></div>
-      </section>
-
-      <section id="tab-players" class="tab-panel" hidden>
-        <div class="section-head">
-          <div>
-            <h1>Jogadores conectados</h1>
-            <p class="muted">Quem está jogando agora, por qual endereço entrou e de qual IP.</p>
-          </div>
+        <div class="side-user">
+          <span id="whoami" class="who"></span>
+          <button id="logout" class="btn btn-xs" type="button">Sair</button>
         </div>
-        <div id="players"></div>
-      </section>
+      </div>
+    </aside>
 
-      <section id="tab-settings" class="tab-panel" hidden>
-        <div class="section-head">
-          <div>
-            <h1>Configurações</h1>
-            <p class="muted">Valem para todos os servidores.</p>
-          </div>
-        </div>
-        <form id="settings" class="settings" autocomplete="off">
-          <fieldset class="card">
-            <legend>Endereço desconhecido</legend>
-            <p class="muted small">Quando alguém chega por um endereço que não está em nenhum servidor (scanners, DNS errado...).</p>
-            <label class="field">
-              <span>MOTD na lista de servidores</span>
-              <input name="unknown_motd" data-motd-preview="unknown-motd-preview">
-            </label>
-            <div id="unknown-motd-preview" class="motd"></div>
-            <label class="field">
-              <span>Mensagem ao tentar entrar</span>
-              <input name="unknown_kick">
-            </label>
-          </fieldset>
-
-          <fieldset class="card">
-            <legend>Limite por IP</legend>
-            <p class="muted small">Protege contra bots e scanners. Use 0 para desligar cada limite.</p>
-            <div class="row">
-              <label class="field"><span>Conexões novas por minuto</span><input name="per_minute" type="number" min="0"></label>
-              <label class="field"><span>Rajada</span><input name="burst" type="number" min="0"></label>
-              <label class="field"><span>Simultâneas por IP</span><input name="max_concurrent" type="number" min="0"></label>
+    <div class="workspace">
+      <main class="content">
+        <section id="tab-servers" class="tab-panel">
+          <header class="page-head">
+            <div>
+              <h1>Servidores</h1>
+              <p>Cada endereço leva a um servidor da sua rede. Os jogadores só digitam o endereço, sem porta.</p>
             </div>
-          </fieldset>
+            <button id="add-server" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-add"/></svg>Novo servidor</button>
+          </header>
+          <div id="servers" class="servers" aria-label="Lista de servidores"></div>
+        </section>
 
-          <fieldset class="card">
-            <legend>Avançado</legend>
-            <div class="row">
-              <label class="field"><span>Tempo para o handshake</span><input name="handshake" placeholder="5s"></label>
-              <label class="field"><span>Tempo para conectar no servidor</span><input name="dial" placeholder="3s"></label>
-              <label class="field"><span>Nível de log</span>
-                <select name="log_level">
-                  <option value="debug">debug</option>
-                  <option value="info">info</option>
-                  <option value="warn">warn</option>
-                  <option value="error">error</option>
-                </select>
+        <section id="tab-players" class="tab-panel" hidden>
+          <header class="page-head">
+            <div>
+              <h1>Jogadores</h1>
+              <p>Quem está jogando agora, por qual endereço entrou e de qual IP.</p>
+            </div>
+          </header>
+          <div id="players"></div>
+        </section>
+
+        <section id="tab-settings" class="tab-panel" hidden>
+          <header class="page-head">
+            <div>
+              <h1>Configurações</h1>
+              <p>Valem para todos os servidores.</p>
+            </div>
+          </header>
+          <form id="settings" class="settings" autocomplete="off">
+            <section class="card">
+              <h3>Endereço desconhecido</h3>
+              <p class="hint">Quando alguém chega por um endereço que não está em nenhum servidor (scanners, DNS errado...).</p>
+              <label class="field">
+                <span>MOTD na lista de servidores</span>
+                <input name="unknown_motd" data-motd-preview="unknown-motd-preview">
               </label>
-            </div>
-            <label class="field">
-              <span>Porta pública (listen)</span>
-              <input name="listen" placeholder=":25565">
-              <small class="muted">Mudar aqui só vale depois de reiniciar o portalframe.</small>
-            </label>
-          </fieldset>
-        </form>
-      </section>
-
-      <section id="tab-account" class="tab-panel" hidden>
-        <div class="section-head">
-          <div>
-            <h1>Conta</h1>
-            <p class="muted">Sua senha, verificação em duas etapas, sessões abertas e quem mais acessa o painel.</p>
-          </div>
-        </div>
-        <div class="settings">
-          <form id="password-form" class="card" autocomplete="off">
-            <h3>Trocar senha</h3>
-            <div class="row">
-              <label class="field"><span>Senha atual</span><input name="current" type="password" autocomplete="current-password" required></label>
-              <label class="field"><span>Senha nova</span><input name="new" type="password" autocomplete="new-password" required></label>
-              <label class="field"><span>Repita a nova</span><input name="new2" type="password" autocomplete="new-password" required></label>
-            </div>
-            <div class="form-foot">
-              <small class="muted">Ao trocar, suas outras sessões são encerradas.</small>
-              <button class="btn btn-primary" type="submit">Trocar senha</button>
-            </div>
-          </form>
-
-          <div class="card">
-            <h3>Verificação em duas etapas (2FA) <span id="totp-badge" class="tag"></span></h3>
-            <div id="totp-off">
-              <p class="muted small">Além da senha, pede um código do app autenticador do celular (Google Authenticator, Aegis, 2FAS, Bitwarden...). Mesmo que alguém descubra sua senha, não entra sem o celular.</p>
-              <button id="totp-start" class="btn btn-primary" type="button">Ligar 2FA</button>
-            </div>
-            <form id="totp-enroll" hidden autocomplete="off">
-              <ol class="steps">
-                <li>Abra o app autenticador e escaneie o QR code:</li>
-              </ol>
-              <div class="qr-wrap">
-                <img id="totp-qr" class="qr" alt="QR code do 2FA">
-                <div>
-                  <p class="muted small">Não consegue escanear? Digite a chave:</p>
-                  <code id="totp-secret" class="secret"></code>
-                </div>
+              <div class="well">
+                <span class="label faint">Prévia</span>
+                <div id="unknown-motd-preview" class="motd"></div>
               </div>
-              <ol class="steps" start="2"><li>Digite o código que o app mostra:</li></ol>
-              <div class="input-row narrow">
-                <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" required>
-                <button class="btn btn-primary" type="submit">Confirmar</button>
-                <button id="totp-cancel" class="btn btn-ghost" type="button">Cancelar</button>
-              </div>
-            </form>
-            <form id="totp-on" hidden autocomplete="off">
-              <p class="muted small">O 2FA está ligado. Para desligar, confirme sua senha e um código do app.</p>
+              <label class="field">
+                <span>Mensagem ao tentar entrar</span>
+                <input name="unknown_kick" class="text">
+              </label>
+            </section>
+
+            <section class="card">
+              <h3>Limite por IP</h3>
+              <p class="hint">Protege contra bots e scanners. Use 0 para desligar cada limite.</p>
               <div class="row">
-                <label class="field"><span>Senha</span><input name="password" type="password" autocomplete="current-password" required></label>
-                <label class="field"><span>Código</span><input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+                <label class="field"><span>Conexões novas por minuto</span><input name="per_minute" type="number" min="0"></label>
+                <label class="field"><span>Rajada</span><input name="burst" type="number" min="0"></label>
+                <label class="field"><span>Simultâneas por IP</span><input name="max_concurrent" type="number" min="0"></label>
               </div>
-              <button class="btn btn-ghost btn-danger" type="submit">Desligar 2FA</button>
-            </form>
-          </div>
+            </section>
 
-          <div class="card">
-            <div class="card-head">
-              <h3>Sessões abertas</h3>
-              <button id="revoke-others" class="btn btn-ghost btn-sm" type="button">Sair de todas as outras</button>
+            <section class="card">
+              <h3>Avançado</h3>
+              <div class="row">
+                <label class="field"><span>Tempo para o handshake</span><input name="handshake" placeholder="5s"></label>
+                <label class="field"><span>Tempo para conectar no servidor</span><input name="dial" placeholder="3s"></label>
+                <label class="field"><span>Nível de log</span>
+                  <select name="log_level">
+                    <option value="debug">debug</option>
+                    <option value="info">info</option>
+                    <option value="warn">warn</option>
+                    <option value="error">error</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field">
+                <span>Porta pública (listen)</span>
+                <input name="listen" placeholder=":25565">
+                <small class="hint">Mudar aqui só vale depois de reiniciar o portalframe.</small>
+              </label>
+            </section>
+          </form>
+        </section>
+
+        <section id="tab-account" class="tab-panel" hidden>
+          <header class="page-head">
+            <div>
+              <h1>Conta</h1>
+              <p>Sua senha, verificação em duas etapas, sessões abertas e quem mais acessa o painel.</p>
             </div>
-            <div id="sessions-list" class="list"></div>
-          </div>
-
-          <div class="card">
-            <h3>Usuários do painel</h3>
-            <div id="users-list" class="list"></div>
-            <form id="user-form" class="row add-user" autocomplete="off">
-              <label class="field"><span>Novo usuário</span><input name="username" autocapitalize="none" spellcheck="false" required></label>
-              <label class="field"><span>Senha inicial</span><input name="password" type="password" autocomplete="new-password" required></label>
-              <div class="field field-btn"><button class="btn btn-primary" type="submit">Adicionar</button></div>
+          </header>
+          <div class="settings">
+            <form id="password-form" class="card" autocomplete="off">
+              <h3>Trocar senha</h3>
+              <div class="row">
+                <label class="field"><span>Senha atual</span><input name="current" type="password" autocomplete="current-password" required></label>
+                <label class="field"><span>Senha nova</span><input name="new" type="password" autocomplete="new-password" required></label>
+                <label class="field"><span>Repita a nova</span><input name="new2" type="password" autocomplete="new-password" required></label>
+              </div>
+              <div class="form-foot">
+                <small class="hint">Ao trocar, suas outras sessões são encerradas.</small>
+                <button class="btn btn-primary" type="submit">Trocar senha</button>
+              </div>
             </form>
-            <small class="muted">Todos os usuários têm acesso completo ao painel. Peça para a pessoa trocar a senha inicial no primeiro acesso.</small>
-          </div>
-        </div>
-      </section>
-    </main>
 
-    <div id="dirty-bar" class="dirty-bar" hidden>
-      <span>Você tem alterações que ainda não foram aplicadas.</span>
-      <div class="dirty-actions">
-        <button id="discard" class="btn btn-ghost">Descartar</button>
-        <button id="apply" class="btn btn-primary">Aplicar</button>
+            <div class="card">
+              <h3>Verificação em duas etapas (2FA) <span id="totp-badge" class="badge"></span></h3>
+              <div id="totp-off" class="stack">
+                <p class="hint">Além da senha, pede um código do app autenticador do celular (Google Authenticator, Aegis, 2FAS, Bitwarden...). Mesmo que alguém descubra sua senha, não entra sem o celular.</p>
+                <div><button id="totp-start" class="btn btn-primary" type="button">Ligar 2FA</button></div>
+              </div>
+              <form id="totp-enroll" class="stack" hidden autocomplete="off">
+                <ol class="steps">
+                  <li>Abra o app autenticador e escaneie o QR code:</li>
+                </ol>
+                <div class="qr-wrap">
+                  <img id="totp-qr" class="qr" alt="QR code do 2FA">
+                  <div class="stack">
+                    <p class="hint">Não consegue escanear? Digite a chave:</p>
+                    <code id="totp-secret" class="secret"></code>
+                  </div>
+                </div>
+                <ol class="steps" start="2"><li>Digite o código que o app mostra:</li></ol>
+                <div class="input-row narrow">
+                  <input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" required>
+                  <button class="btn btn-primary" type="submit">Confirmar</button>
+                  <button id="totp-cancel" class="btn" type="button">Cancelar</button>
+                </div>
+              </form>
+              <form id="totp-on" class="stack" hidden autocomplete="off">
+                <p class="hint">O 2FA está ligado. Para desligar, confirme sua senha e um código do app.</p>
+                <div class="row">
+                  <label class="field"><span>Senha</span><input name="password" type="password" autocomplete="current-password" required></label>
+                  <label class="field"><span>Código</span><input name="code" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
+                </div>
+                <div><button class="btn btn-danger" type="submit">Desligar 2FA</button></div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>Sessões abertas</h3>
+                <button id="revoke-others" class="btn btn-sm" type="button">Sair de todas as outras</button>
+              </div>
+              <div id="sessions-list" class="list"></div>
+            </div>
+
+            <div class="card">
+              <h3>Usuários do painel</h3>
+              <div id="users-list" class="list"></div>
+              <form id="user-form" class="row" autocomplete="off">
+                <label class="field"><span>Novo usuário</span><input name="username" autocapitalize="none" spellcheck="false" required></label>
+                <label class="field"><span>Senha inicial</span><input name="password" type="password" autocomplete="new-password" required></label>
+                <div class="field field-btn"><button class="btn btn-primary" type="submit">Adicionar</button></div>
+              </form>
+              <small class="hint">Todos os usuários têm acesso completo ao painel. Peça para a pessoa trocar a senha inicial no primeiro acesso.</small>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="dirty-bar" class="dirty-bar" role="status" hidden>
+      <div class="dirty-inner">
+        <p class="dirty-text"><svg class="icon" aria-hidden="true"><use href="#i-pending"/></svg><span id="dirty-text">Alterações não aplicadas.</span></p>
+        <div class="dirty-actions">
+          <button id="discard" class="btn btn-sm" type="button">Descartar</button>
+          <button id="apply" class="btn btn-primary btn-sm" type="button">Aplicar</button>
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Editor de servidor -->
-  <dialog id="server-dialog" class="dialog">
+  <dialog id="server-dialog" class="dialog" aria-labelledby="server-dialog-title">
     <form id="server-form" method="dialog" autocomplete="off">
-      <h2 id="server-dialog-title">Servidor</h2>
-      <label class="field">
-        <span>Nome</span>
-        <input name="name" placeholder="survival" required>
-      </label>
-      <label class="field">
-        <span>Endereços</span>
-        <textarea name="hosts" rows="2" placeholder="survival.example.com" required></textarea>
-        <small class="muted">Um por linha. É o que os jogadores digitam no Minecraft.</small>
-      </label>
-      <label class="field">
-        <span>Destino (ip:porta na sua rede)</span>
-        <div class="input-row">
-          <input name="backend" placeholder="192.168.0.10:25567" required>
-          <button id="test-backend" type="button" class="btn btn-ghost">Testar</button>
+      <header class="dialog-head">
+        <div class="dialog-title">
+          <svg class="icon icon-lg" aria-hidden="true"><use href="#i-tune"/></svg>
+          <h2 id="server-dialog-title">Servidor</h2>
         </div>
-        <small id="test-result" class="small"></small>
-      </label>
-      <label class="field">
-        <span>MOTD quando estiver offline</span>
-        <input name="offline_motd" placeholder="(padrão)">
-      </label>
-      <div id="offline-motd-preview" class="motd"></div>
-      <label class="field">
-        <span>Mensagem ao tentar entrar com ele offline</span>
-        <input name="offline_kick" placeholder="(padrão)">
-      </label>
-      <label class="check">
-        <input name="proxy_protocol" type="checkbox">
-        <span>Enviar o IP real do jogador (PROXY protocol)<br>
-          <small class="muted">Só ligue se o servidor estiver preparado para isso, senão ninguém consegue entrar.</small></span>
-      </label>
-      <p class="muted small">Códigos de cor com § funcionam nas mensagens (ex.: §a verde, §c vermelho, §l negrito).</p>
-      <div class="dialog-actions">
-        <button type="button" id="server-cancel" class="btn btn-ghost">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Salvar</button>
+        <button id="server-close" class="icon-btn" type="button" aria-label="Fechar editor"><svg class="icon"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="dialog-body">
+        <label class="field">
+          <span>Nome</span>
+          <input name="name" placeholder="survival" required>
+        </label>
+        <label class="field">
+          <span>Endereços</span>
+          <textarea name="hosts" rows="2" placeholder="survival.example.com" required></textarea>
+          <small class="hint">Um por linha. É o que os jogadores digitam no Minecraft.</small>
+        </label>
+        <div class="field">
+          <label class="label" for="backend-input">Destino (ip:porta na sua rede)</label>
+          <div class="input-row">
+            <input id="backend-input" name="backend" placeholder="192.168.0.10:25567" required>
+            <button id="test-backend" type="button" class="btn btn-test"><svg class="icon"><use href="#i-ping"/></svg>Testar</button>
+          </div>
+          <div id="test-result" class="test-result" aria-live="polite"></div>
+        </div>
+        <div class="field">
+          <label class="label" for="offline-motd-input">MOTD quando estiver offline</label>
+          <input id="offline-motd-input" name="offline_motd" placeholder="(padrão)">
+          <div class="well">
+            <span class="label faint">Prévia do MOTD offline</span>
+            <div id="offline-motd-preview" class="motd"></div>
+          </div>
+        </div>
+        <label class="field">
+          <span>Mensagem ao tentar entrar com ele offline</span>
+          <input name="offline_kick" class="text" placeholder="(padrão)">
+        </label>
+        <label class="check">
+          <input name="proxy_protocol" type="checkbox">
+          <span class="check-text">
+            <span class="check-title">Enviar o IP real do jogador (PROXY protocol)</span>
+            <span class="hint">Só ligue se o servidor estiver preparado para isso, senão ninguém consegue entrar.</span>
+          </span>
+        </label>
+        <p class="hint">Códigos de cor com <span class="sigil">§</span> funcionam nas mensagens (ex.: §a verde, §c vermelho, §l negrito).</p>
       </div>
+      <footer class="dialog-foot">
+        <button type="button" id="server-cancel" class="btn">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Salvar</button>
+      </footer>
     </form>
   </dialog>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" hidden>
+    <svg class="icon" aria-hidden="true"><use id="toast-icon" href="#i-info"/></svg>
+    <div class="toast-text">
+      <p id="toast-title" class="toast-title"></p>
+      <p id="toast-body" class="toast-body"></p>
+    </div>
+    <button id="toast-close" class="toast-close" type="button" aria-label="Fechar aviso"><svg class="icon"><use href="#i-close"/></svg></button>
+  </div>
   <script src="app.js"></script>
 </body>
 </html>

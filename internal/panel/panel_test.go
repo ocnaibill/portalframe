@@ -164,7 +164,7 @@ func TestEditConfigAndKick(t *testing.T) {
 
 func TestStaticFiles(t *testing.T) {
 	ts, c, _, _ := setup(t)
-	for _, p := range []string{"/", "/app.js", "/style.css", "/favicon.svg"} {
+	for _, p := range []string{"/", "/app.js", "/style.css", "/portal.gif"} {
 		res, err := c.Get(ts.URL + p)
 		if err != nil || res.StatusCode != 200 {
 			t.Fatalf("%s: %v %v", p, err, res.StatusCode)
@@ -190,7 +190,7 @@ func TestStaticFiles(t *testing.T) {
 	res, _ := c.Get(ts.URL + "/")
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	for _, want := range []string{`src="app.js?v=`, `href="style.css?v=`, `href="favicon.svg?v=`} {
+	for _, want := range []string{`src="app.js?v=`, `href="style.css?v=`, `href="portal.gif?v=`, `src="portal.gif?v=`} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("index.html sem %s", want)
 		}

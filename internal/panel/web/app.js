@@ -30,6 +30,21 @@ function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// Ícone do sprite do index.html: icon("i-add").
+function icon(id, cls = "icon") {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(NS, "use");
+  use.setAttribute("href", "#" + id);
+  svg.append(use);
+  return svg;
+}
+
+// Carinha da skin (8x8, servida pelo portalframe; nick inválido vira carinha gerada).
+const skin = (name) => h("img", { class: "skin", src: `/api/skins/${encodeURIComponent(name)}`, alt: "", loading: "lazy", width: 24, height: 24 });
+
 // ---------- API ----------
 class ApiError extends Error {
   constructor(status, body) {
@@ -59,14 +74,20 @@ async function api(method, path, body) {
 
 // ---------- aviso ----------
 let toastTimer;
+// A primeira linha vira o título; o resto, o corpo.
 function toast(msg, kind = "") {
   const el = $("#toast");
-  el.textContent = msg;
+  const [title, ...rest] = String(msg).split("\n");
+  $("#toast-title").textContent = title;
+  $("#toast-body").textContent = rest.join("\n");
+  $("#toast-body").hidden = !rest.length;
+  $("#toast-icon").setAttribute("href", kind === "bad" ? "#i-alert" : kind === "ok" ? "#i-ok" : "#i-info");
   el.className = "toast " + kind;
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), kind === "bad" ? 9000 : 4000);
+  toastTimer = setTimeout(() => (el.hidden = true), kind === "bad" ? 9000 : 4500);
 }
+$("#toast-close").addEventListener("click", () => { $("#toast").hidden = true; });
 
 // ---------- MOTD com códigos § ----------
 function renderMotd(el, text) {
@@ -118,8 +139,10 @@ function fmtBytes(n) {
 function avatarColor(name) {
   let x = 0;
   for (const c of name) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  return `hsl(${x % 360} 55% 42%)`;
+  return `hsl(${x % 360} 45% 38%)`;
 }
+
+const isIP = (host) => /^[\d.]+$/.test(host) || host.includes(":");
 
 const sameJSON = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const isDirty = () => state.saved && !sameJSON(state.draft, state.saved.config);
@@ -191,12 +214,41 @@ function renderAll() {
 
 function renderMeta() {
   const o = state.overview;
-  $("#meta").textContent = o ? `${o.version} · porta ${o.listen} · no ar há ${fmtDuration(o.uptime)}` : "";
-  $("#players-count").textContent = o ? o.sessions.length : 0;
+  const online = o ? o.sessions.length : 0;
+  $("#servers-count").textContent = state.draft?.routes.length ?? 0;
+  const pc = $("#players-count");
+  pc.textContent = online;
+  pc.classList.toggle("zero", !online);
+  if (!o) return;
+  const port = o.listen.startsWith(":") ? o.listen : ":" + (o.listen.split(":").pop() || o.listen);
+  $("#status-port").textContent = `Porta ${port} ativa`;
+  $("#status-uptime").textContent = `No ar há ${fmtDuration(o.uptime)}`;
+  $("#status-version").textContent = o.version;
+}
+
+// Resumo do que mudou e ainda não foi aplicado.
+function describeChanges() {
+  const saved = state.saved.config, draft = state.draft;
+  const before = new Map(saved.routes.map((r) => [r.name, r]));
+  const after = new Map(draft.routes.map((r) => [r.name, r]));
+  let servers = 0;
+  for (const [name, r] of after) if (!before.has(name) || !sameJSON(before.get(name), r)) servers++;
+  for (const name of before.keys()) if (!after.has(name)) servers++;
+  const strip = (c) => ({ ...c, routes: null });
+  const general = !sameJSON(strip(saved), strip(draft));
+  const parts = [];
+  if (servers) parts.push(servers === 1 ? "1 servidor alterado" : `${servers} servidores alterados`);
+  if (general) parts.push("configurações gerais alteradas");
+  if (!parts.length && !sameJSON(saved.routes, draft.routes)) parts.push("ordem dos servidores alterada");
+  return `Alterações não aplicadas — ${parts.join(" e ")}. Aplique para valerem no proxy.`;
 }
 
 function updateDirty() {
-  $("#dirty-bar").hidden = !isDirty();
+  const dirty = isDirty();
+  $("#dirty-bar").hidden = !dirty;
+  document.body.classList.toggle("has-dirty", dirty);
+  if (dirty) $("#dirty-text").textContent = describeChanges();
+  $("#servers-count").textContent = state.draft?.routes.length ?? 0;
 }
 
 // ---------- servidores ----------
@@ -208,7 +260,7 @@ function renderServers() {
   const wrap = $("#servers");
   const routes = state.draft?.routes || [];
   if (!routes.length) {
-    wrap.replaceChildren(h("div", { class: "empty", style: { gridColumn: "1 / -1" } },
+    wrap.replaceChildren(h("div", { class: "empty" },
       h("strong", {}, "Nenhum servidor ainda"),
       "Clique em “Novo servidor” para ligar um endereço a um servidor da sua rede."));
     return;
@@ -216,46 +268,73 @@ function renderServers() {
   wrap.replaceChildren(...routes.map((r, i) => serverCard(r, i)));
 }
 
+const MAX_HEADS = 8, NAMED_HEADS = 3;
+
 function serverCard(route, index) {
   const savedRoute = state.saved?.config.routes.find((x) => x.name === route.name);
   const pending = !savedRoute || !sameJSON(savedRoute, route);
-  const live = pending ? null : liveRoute(route.name);
+  // Editado mas com o mesmo nome: o status ao vivo ainda é o da versão aplicada.
+  const live = savedRoute ? liveRoute(route.name) : null;
+  const online = !!live?.online;
+  const st = live?.status;
 
-  let dotClass = "unknown", statusText = "Aguardando…";
-  if (pending) statusText = "Não aplicado";
-  else if (live?.online) { dotClass = "ok"; statusText = "Online"; }
-  else if (live) { dotClass = "bad"; statusText = "Offline"; }
+  let sq = "", badge;
+  if (pending) { sq = "pending"; badge = h("span", { class: "badge badge-accent" }, "Não aplicado"); }
+  else if (online) { sq = "ok"; badge = h("span", { class: "badge badge-ok" }, "Online"); }
+  else if (live) { sq = "bad"; badge = h("span", { class: "badge badge-bad" }, "Offline"); }
+  else badge = h("span", { class: "badge" }, "Verificando…");
 
+  // Linha técnica: versão, destino e latência (ou o erro).
+  const meta = h("div", { class: "server-meta" });
+  if (st?.version) meta.append(h("span", { class: "ver" }, st.version.match(/^\d/) ? "v" + st.version : st.version));
+  meta.append(h("span", { class: "dest" }, route.backend));
+  if (online) meta.append(h("span", { class: "lat" }, `${st.latency_ms} ms`));
+  else if (live?.error) meta.append(h("span", { class: "err", title: live.error }, live.error));
+
+  // MOTD: o do servidor quando online; senão, o que o proxy mostra no lugar.
   const motd = h("div", { class: "motd" });
-  renderMotd(motd, live?.online ? live.status.motd : route.offline_motd);
+  renderMotd(motd, online ? st.motd : route.offline_motd);
+  const well = h("div", { class: "well" + (online ? "" : live ? " bad" : " idle") }, motd);
+  if (!online && live) well.append(h("p", { class: "well-note" }, "MOTD offline ativo no proxy"));
+  if (pending) well.append(h("p", { class: "well-note" }, savedRoute ? "Status da versão aplicada. Aplique para valer a edição." : "Aplique as alterações para ver o status."));
 
-  const kv = h("dl", { class: "kv" },
-    h("dt", {}, "Destino"), h("dd", { class: "mono" }, route.backend));
-  if (live?.online) {
-    const st = live.status;
-    kv.append(
-      h("dt", {}, "Versão"), h("dd", {}, st.version || "—"),
-      h("dt", {}, "Jogadores"), h("dd", {}, `${st.players_online} / ${st.players_max}`),
-      h("dt", {}, "Latência"), h("dd", {}, `${st.latency_ms} ms`));
-  } else if (live?.error) {
-    kv.append(h("dt", {}, "Erro"), h("dd", { class: "error" }, live.error));
-  }
+  const addresses = h("div", { class: "addresses" },
+    h("span", { class: "label" }, route.hosts.length > 1 ? "Endereços:" : "Endereço:"),
+    route.hosts.map((host) => h("span", { class: "addr" + (isIP(host) ? " ip" : "") }, host)));
 
+  const title = h("div", { class: "server-title" },
+    h("span", { class: "sq sq-lg " + sq, "aria-hidden": "true" }),
+    h("h2", {}, route.name),
+    badge,
+    route.proxy_protocol ? h("span", { class: "badge badge-outline", title: "Envia o IP real do jogador (PROXY protocol)" }, "PROXY") : null);
+
+  // Jogadores: carinhas de quem entrou pelo proxy.
   const players = live?.players || [];
-  return h("article", { class: "card server" + (pending ? " pending" : "") },
-    h("div", { class: "server-head" },
-      h("span", { class: "dot " + dotClass, title: statusText }),
-      h("span", { class: "server-name" }, route.name),
-      pending ? h("span", { class: "tag tag-accent" }, "não aplicado") : h("span", { class: "muted small" }, statusText),
-      route.proxy_protocol ? h("span", { class: "tag tag-warn", title: "PROXY protocol ligado" }, "PROXY") : null,
-      h("div", { class: "server-actions" },
-        h("button", { class: "btn btn-ghost btn-sm", onclick: () => openEditor(index) }, "Editar"),
-        h("button", { class: "btn btn-ghost btn-sm btn-danger", onclick: () => removeServer(index) }, "Remover"))),
-    motd,
-    h("div", { class: "chips" }, route.hosts.map((host) => h("span", { class: "chip mono" }, host))),
-    kv,
-    players.length ? h("div", { class: "players-mini" },
-      players.map((p) => h("span", { class: "chip", title: `${p.ip} · ${fmtDuration((Date.now() - Date.parse(p.started)) / 1000)}` }, p.player))) : null);
+  const count = online ? `${st.players_online} / ${st.players_max}` : live ? "0" : "—";
+  const now = Date.now();
+  const heads = players.slice(0, MAX_HEADS).map((p, i) => h("div", {
+    class: "head" + (i < NAMED_HEADS ? " named" : ""),
+    title: `${p.player} · ${p.ip} · há ${fmtDuration((now - Date.parse(p.started)) / 1000)}`,
+  }, skin(p.player), i < NAMED_HEADS ? h("span", {}, p.player) : null));
+  if (players.length > MAX_HEADS) heads.push(h("span", { class: "more" }, `+${players.length - MAX_HEADS}`));
+
+  const side = h("div", { class: "server-side" },
+    h("div", {},
+      h("div", { class: "side-head" },
+        h("span", { class: "label muted" }, "Jogadores logados"),
+        h("span", { class: "count" }, count)),
+      heads.length ? h("div", { class: "heads" }, heads)
+        : h("p", { class: "no-players" }, online && st.players_online ? "Ninguém entrou pelo proxy." : "Nenhum jogador conectado.")),
+    h("div", { class: "server-actions" },
+      h("button", { class: "btn btn-sm btn-edit", type: "button", onclick: () => openEditor(index) }, "Editar"),
+      h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => removeServer(index) }, "Remover")));
+
+  return h("article", { class: "server" + (pending ? " pending" : live && !online ? " offline" : "") },
+    h("div", { class: "server-main" },
+      h("div", { class: "server-head" }, title, meta),
+      well,
+      addresses),
+    side);
 }
 
 function removeServer(index) {
@@ -281,8 +360,7 @@ function openEditor(index) {
   form.offline_motd.value = r.offline_motd;
   form.offline_kick.value = r.offline_kick;
   form.proxy_protocol.checked = r.proxy_protocol;
-  $("#test-result").textContent = "";
-  $("#test-result").className = "small";
+  setTestResult("", "");
   updateOfflinePreview();
   dialog.showModal();
   (index >= 0 ? form.hosts : form.name).focus();
@@ -336,26 +414,35 @@ form.addEventListener("submit", (ev) => {
 });
 
 $("#server-cancel").addEventListener("click", () => dialog.close());
+$("#server-close").addEventListener("click", () => dialog.close());
 $("#add-server").addEventListener("click", () => openEditor(-1));
 
-$("#test-backend").addEventListener("click", async () => {
+function setTestResult(kind, text) {
   const out = $("#test-result");
+  out.className = "test-result " + kind;
+  out.replaceChildren();
+  if (!text) return;
+  const sq = { ok: "ok", bad: "bad" }[kind] || "";
+  out.append(h("span", { class: "sq " + sq, "aria-hidden": "true" }), h("span", {}, text));
+}
+
+$("#test-backend").addEventListener("click", async () => {
   const r = readEditor();
-  out.className = "small muted";
-  out.textContent = "Testando…";
+  const btn = $("#test-backend");
+  btn.disabled = true;
+  setTestResult("busy", "Testando…");
   try {
     const res = await api("POST", "/api/test-backend", { backend: r.backend, host: r.hosts[0] || "" });
     if (res.online) {
       const st = res.status;
-      out.className = "small ok";
-      out.textContent = `✔ Online — ${st.version}, ${st.players_online}/${st.players_max} jogadores, ${st.latency_ms} ms`;
+      setTestResult("ok", `Conectado em ${st.latency_ms} ms · ${st.version} · ${st.players_online}/${st.players_max} jogadores`);
     } else {
-      out.className = "small bad";
-      out.textContent = `✖ ${res.error}`;
+      setTestResult("bad", res.error);
     }
   } catch (e) {
-    out.className = "small bad";
-    out.textContent = `✖ ${e.message}`;
+    setTestResult("bad", e.message);
+  } finally {
+    btn.disabled = false;
   }
 });
 
@@ -380,16 +467,15 @@ function renderPlayers() {
     h("thead", {}, h("tr", {},
       ["Jogador", "Servidor", "Endereço usado", "IP", "Conectado há", "Tráfego", ""].map((t) => h("th", {}, t)))),
     h("tbody", {}, sessions.map((s) => h("tr", {},
-      h("td", {}, h("div", { class: "player" },
-        h("span", { class: "avatar", style: { background: avatarColor(s.player) } }, s.player.slice(0, 1).toUpperCase()),
-        s.player)),
+      h("td", {}, h("div", { class: "player" }, skin(s.player), s.player)),
       h("td", {}, s.route),
-      h("td", { class: "mono" }, s.host),
+      h("td", { class: "mono" }, h("span", { class: "dest" }, s.host)),
       h("td", { class: "mono" }, s.ip),
-      h("td", { class: "num" }, fmtDuration((now - Date.parse(s.started)) / 1000)),
-      h("td", { class: "num muted" }, `↑ ${fmtBytes(s.bytes_in)} · ↓ ${fmtBytes(s.bytes_out)}`),
+      h("td", { class: "mono" }, fmtDuration((now - Date.parse(s.started)) / 1000)),
+      h("td", { class: "traffic" }, `↑ ${fmtBytes(s.bytes_in)} · ↓ ${fmtBytes(s.bytes_out)}`),
       h("td", {}, h("button", {
-        class: "btn btn-ghost btn-sm btn-danger",
+        class: "btn btn-sm btn-danger",
+        type: "button",
         title: "Fecha a conexão. O jogador vê “conexão perdida”.",
         onclick: () => kick(s),
       }, "Desconectar"))))))));
@@ -473,7 +559,10 @@ window.addEventListener("beforeunload", (ev) => {
 // ---------- abas ----------
 for (const tab of $$(".tab")) {
   tab.addEventListener("click", () => {
-    for (const t of $$(".tab")) t.classList.toggle("active", t === tab);
+    for (const t of $$(".tab")) {
+      t.classList.toggle("active", t === tab);
+      t.setAttribute("aria-selected", t === tab);
+    }
     for (const p of $$(".tab-panel")) p.hidden = p.id !== "tab-" + tab.dataset.tab;
     if (tab.dataset.tab === "account") loadAccount().catch((e) => toast(e.message, "bad"));
   });
@@ -552,11 +641,13 @@ setupForm.addEventListener("submit", async (ev) => {
   }
 });
 
-$("#logout").addEventListener("click", async () => {
+async function logout() {
   if (isDirty() && !confirm("Você tem alterações não aplicadas. Sair mesmo assim?")) return;
   await api("POST", "/api/logout").catch(() => {});
   showLogin();
-});
+}
+$("#logout").addEventListener("click", logout);
+$("#logout-mobile").addEventListener("click", logout);
 
 // ---------- conta ----------
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
@@ -574,26 +665,26 @@ async function loadAccount() {
 
   const badge = $("#totp-badge");
   badge.textContent = a.totp ? "ligado" : "desligado";
-  badge.className = "tag " + (a.totp ? "tag-ok" : "tag-off");
+  badge.className = "badge " + (a.totp ? "badge-ok" : "");
   $("#totp-off").hidden = a.totp || !$("#totp-enroll").hidden;
   $("#totp-on").hidden = !a.totp;
   if (a.totp) $("#totp-enroll").hidden = true;
 
   $("#sessions-list").replaceChildren(...a.sessions.map((s) => h("div", { class: "list-item" },
     h("div", { class: "grow" },
-      h("div", { class: "title" }, describeAgent(s.user_agent), s.current ? h("span", { class: "tag tag-accent" }, "esta sessão") : null),
+      h("div", { class: "title" }, describeAgent(s.user_agent), s.current ? h("span", { class: "badge badge-accent" }, "esta sessão") : null),
       h("div", { class: "sub" }, `IP ${s.ip} · entrou ${fmtDate(s.created)} · ativa ${fmtDate(s.last_seen)}`)),
-    s.current ? null : h("button", { class: "btn btn-ghost btn-sm btn-danger", onclick: () => revokeSession(s) }, "Encerrar"))));
+    s.current ? null : h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => revokeSession(s) }, "Encerrar"))));
   $("#revoke-others").disabled = a.sessions.length < 2;
 
   $("#users-list").replaceChildren(...a.users.map((u) => h("div", { class: "list-item" },
     h("span", { class: "avatar", style: { background: avatarColor(u.username) } }, u.username.slice(0, 1).toUpperCase()),
     h("div", { class: "grow" },
       h("div", { class: "title" }, u.username,
-        u.username === a.username ? h("span", { class: "tag tag-accent" }, "você") : null,
-        u.totp ? h("span", { class: "tag tag-ok" }, "2FA") : h("span", { class: "tag tag-off" }, "sem 2FA")),
+        u.username === a.username ? h("span", { class: "badge badge-accent" }, "você") : null,
+        u.totp ? h("span", { class: "badge badge-ok" }, "2FA") : h("span", { class: "badge" }, "sem 2FA")),
       h("div", { class: "sub" }, `criado ${fmtDate(u.created_at)} · último login ${u.last_login ? fmtDate(u.last_login) : "nunca"}`)),
-    u.username === a.username ? null : h("button", { class: "btn btn-ghost btn-sm btn-danger", onclick: () => removeUser(u.username) }, "Remover"))));
+    u.username === a.username ? null : h("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => removeUser(u.username) }, "Remover"))));
 }
 
 async function revokeSession(s) {
