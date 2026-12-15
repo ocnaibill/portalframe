@@ -13,6 +13,7 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -51,6 +52,7 @@ type skinCache struct {
 	sessionURL  string // https://sessionserver.mojang.com/session/minecraft/profile/
 	textureHost string // só baixa a imagem deste host
 	client      *http.Client
+	log         *slog.Logger
 
 	mu       sync.Mutex
 	items    map[string]skinEntry
@@ -58,8 +60,9 @@ type skinCache struct {
 	sem      chan struct{} // limita buscas simultâneas
 }
 
-func newSkinCache() *skinCache {
+func newSkinCache(log *slog.Logger) *skinCache {
 	return &skinCache{
+		log:         log,
 		profileURL:  "https://api.mojang.com/users/profiles/minecraft/",
 		sessionURL:  "https://sessionserver.mojang.com/session/minecraft/profile/",
 		textureHost: "textures.minecraft.net",
@@ -85,7 +88,13 @@ func (p *Panel) handleSkin(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", "image/png")
-	h.Set("Cache-Control", "private, max-age=3600")
+	// A carinha gerada fica pouco tempo no navegador: quando a busca na
+	// Mojang voltar a funcionar, a skin de verdade aparece logo.
+	if bytes.Equal(img, generatedHead(name)) {
+		h.Set("Cache-Control", "private, max-age=300")
+	} else {
+		h.Set("Cache-Control", "private, max-age=3600")
+	}
 	w.Write(img)
 }
 
@@ -134,6 +143,14 @@ func (c *skinCache) fill(key, name string, done chan struct{}) []byte {
 	ttl := skinTTL
 	if err != nil {
 		img, ttl = generatedHead(name), skinFailTTL
+		// Nick sem conta ou sem skin própria é normal; erro de rede não é
+		// (ex.: sem internet, DNS, ou imagem sem certificados de CA).
+		var nf notFoundError
+		if errors.Is(err, errNoSkin) || errors.As(err, &nf) {
+			c.log.Debug("skin: usando carinha gerada", "player", name, "motivo", err)
+		} else {
+			c.log.Warn("skin: não consegui buscar na Mojang, usando carinha gerada", "player", name, "err", err)
+		}
 	}
 	c.mu.Lock()
 	if len(c.items) >= skinMaxItems {
@@ -149,7 +166,12 @@ func (c *skinCache) fill(key, name string, done chan struct{}) []byte {
 	return img
 }
 
-var errNoSkin = errors.New("skin não encontrada")
+var errNoSkin = errors.New("sem skin própria")
+
+// notFoundError: a Mojang não conhece esse nick.
+type notFoundError string
+
+func (e notFoundError) Error() string { return "não encontrado: " + string(e) }
 
 func (c *skinCache) fetch(ctx context.Context, name string) ([]byte, error) {
 	var profile struct {
@@ -222,6 +244,9 @@ func (c *skinCache) get(ctx context.Context, u string) ([]byte, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusNoContent {
+		return nil, notFoundError(u)
+	}
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", u, res.Status)
 	}

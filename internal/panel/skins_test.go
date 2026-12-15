@@ -8,6 +8,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -42,7 +44,7 @@ func fakeMojang(t *testing.T) (*skinCache, *atomic.Int32) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	c := newSkinCache()
+	c := newSkinCache(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	c.profileURL = srv.URL + "/profile/"
 	c.sessionURL = srv.URL + "/session/"
 	u, _ := url.Parse(srv.URL)

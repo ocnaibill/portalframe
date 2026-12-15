@@ -75,7 +75,7 @@ func New(store *config.Store, p Proxy, users *auth.Users, version string, log *s
 		totp:        auth.NewTOTPGuard(),
 		pendingTOTP: map[string]string{},
 		status:      newStatusCache(),
-		skins:       newSkinCache(),
+		skins:       newSkinCache(log),
 		metrics:     newMetrics(),
 	}
 	if users.Count() == 0 {
