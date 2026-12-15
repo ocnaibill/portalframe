@@ -38,12 +38,35 @@ type SessionInfo struct {
 
 // Sessions guarda os jogadores conectados no momento.
 type Sessions struct {
-	mu   sync.Mutex
-	next uint64
-	m    map[uint64]*Session
+	mu      sync.Mutex
+	next    uint64
+	m       map[uint64]*Session
+	changed chan struct{} // fecha (e é trocado) a cada entrada ou saída
 }
 
-func NewSessions() *Sessions { return &Sessions{m: map[uint64]*Session{}} }
+func NewSessions() *Sessions {
+	return &Sessions{m: map[uint64]*Session{}, changed: make(chan struct{})}
+}
+
+// Changed devolve um canal que fecha na próxima entrada ou saída.
+func (s *Sessions) Changed() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.changed
+}
+
+// notify avisa quem espera em Changed. Chamar com s.mu travado.
+func (s *Sessions) notify() {
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+// locked roda fn com as sessões travadas.
+func (s *Sessions) locked(fn func(map[uint64]*Session)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn(s.m)
+}
 
 func (s *Sessions) add(sess *Session) {
 	s.mu.Lock()
@@ -51,12 +74,19 @@ func (s *Sessions) add(sess *Session) {
 	s.next++
 	sess.ID = s.next
 	s.m[sess.ID] = sess
+	s.notify()
 }
 
-func (s *Sessions) remove(id uint64) {
+// remove tira a sessão e, na mesma trava, roda done (que soma os bytes dela
+// nos contadores).
+func (s *Sessions) remove(id uint64, done func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.m, id)
+	if done != nil {
+		done()
+	}
+	s.notify()
 }
 
 // Kick fecha a conexão da sessão id. Devolve false se ela não existe mais.

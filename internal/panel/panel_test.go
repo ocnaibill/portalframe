@@ -26,6 +26,12 @@ func (f *fakeProxy) Sessions() []proxy.SessionInfo {
 	return []proxy.SessionInfo{{ID: 7, Player: "Steve", Route: "s1", Started: time.Now()}}
 }
 
+func (f *fakeProxy) Stats() proxy.Stats {
+	return proxy.Stats{Connections: 3, Routes: map[string]proxy.RouteStats{"s1": {Logins: 1, BytesIn: 10, BytesOut: 20}}}
+}
+
+func (f *fakeProxy) Changed() <-chan struct{} { return make(chan struct{}) }
+
 func (f *fakeProxy) Kick(id uint64) bool {
 	f.kicked = append(f.kicked, id)
 	return id == 7

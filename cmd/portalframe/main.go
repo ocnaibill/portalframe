@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/ocnaibill/portalframe/internal/auth"
 	"github.com/ocnaibill/portalframe/internal/config"
@@ -93,13 +94,18 @@ func main() {
 	if cfg.Admin.Password != "" || os.Getenv("PORTALFRAME_ADMIN_PASSWORD") != "" {
 		log.Warn("admin.password e PORTALFRAME_ADMIN_PASSWORD não são mais usados: o painel agora tem usuários. Remova a senha antiga do arquivo/ambiente.")
 	}
-	if cfg.Admin.Listen != "" {
+	panelDone := make(chan struct{})
+	if cfg.Admin.Listen == "" {
+		close(panelDone)
+	} else {
 		p := panel.New(store, srv, users, version, log)
+		p.SetMetricsFile(filepath.Join(filepath.Dir(usersPath(*configPath, cfg)), "metrics.json"))
 		if tok := p.SetupToken(); tok != "" {
 			log.Warn("nenhum usuário no painel ainda: abra o painel e crie o primeiro com este código de configuração",
 				"codigo", tok, "painel", cfg.Admin.Listen)
 		}
 		go func() {
+			defer close(panelDone)
 			if err := p.Serve(ctx, cfg.Admin.Listen); err != nil {
 				log.Error("painel parou com erro", "listen", cfg.Admin.Listen, "err", err)
 			}
@@ -114,6 +120,11 @@ func main() {
 	if err := srv.Serve(ctx, ln); err != nil {
 		log.Error("proxy parou com erro", "err", err)
 		os.Exit(1)
+	}
+	// Espera o painel salvar as métricas.
+	select {
+	case <-panelDone:
+	case <-time.After(5 * time.Second):
 	}
 	log.Info("portalframe encerrado")
 }

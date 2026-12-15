@@ -131,6 +131,25 @@ routes:
 	if len(sessions) != 1 || sessions[0].Player != "Steve" || sessions[0].Route != "s1" {
 		t.Fatalf("sessões: %+v", sessions)
 	}
+
+	st := srv.Stats()
+	open := st.Routes["s1"]
+	if st.Connections != 1 || open.Logins != 1 || open.BytesIn < int64(len(hs)+len(login)) || open.BytesOut != 9 {
+		t.Fatalf("contadores com a sessão aberta: %+v", st)
+	}
+
+	// Quando o jogador sai, quem espera em Changed é avisado e os bytes
+	// continuam somados (agora nos contadores, não na sessão).
+	changed := srv.Changed()
+	c.Close()
+	select {
+	case <-changed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Changed não avisou a saída")
+	}
+	if got := srv.Stats().Routes["s1"]; got.BytesIn != open.BytesIn || got.BytesOut != open.BytesOut {
+		t.Fatalf("bytes mudaram ao fechar: antes %+v depois %+v", open, got)
+	}
 }
 
 func readStatus(t *testing.T, c net.Conn) string {
@@ -163,7 +182,7 @@ func TestStatusUnknownHostAndOffline(t *testing.T) {
 	dead := ln.Addr().String()
 	ln.Close()
 
-	addr, _ := startProxy(t, `
+	addr, srv := startProxy(t, `
 unknown_host:
   motd: "desconhecido"
 routes:
@@ -181,6 +200,15 @@ routes:
 	c.Write(handshake("off.test", protocol.StateStatus))
 	if got := readStatus(t, c); got != "dormindo" {
 		t.Fatalf("motd = %q", got)
+	}
+
+	st := srv.Stats()
+	var pings int64
+	for _, r := range st.Routes {
+		pings += r.Pings
+	}
+	if st.UnknownHost != 1 || pings != 1 {
+		t.Fatalf("contadores: %+v", st)
 	}
 }
 

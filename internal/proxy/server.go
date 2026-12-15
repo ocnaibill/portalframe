@@ -28,6 +28,7 @@ type Server struct {
 	log      *slog.Logger
 	state    atomic.Pointer[state]
 	limiter  *Limiter
+	counters *counters
 	sessions *Sessions
 	conns    sync.WaitGroup
 }
@@ -41,6 +42,7 @@ func New(cfg *config.Config, log *slog.Logger) *Server {
 	s := &Server{
 		log:      log,
 		limiter:  NewLimiter(0, 0, 0),
+		counters: newCounters(),
 		sessions: NewSessions(),
 	}
 	s.Apply(cfg)
@@ -121,8 +123,10 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 	ip := remoteIP(client.RemoteAddr())
 	log := s.log.With("ip", ip)
 
+	s.counters.add(func(st *Stats) { st.Connections++ })
 	release, ok := s.limiter.Acquire(ip)
 	if !ok {
+		s.counters.add(func(st *Stats) { st.RateLimited++ })
 		log.Debug("conexão recusada pelo limite por IP")
 		return
 	}
@@ -137,18 +141,22 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 
 	// Clientes antigos (≤1.6) mandam um ping legado começando com 0xFE.
 	// Não dá para rotear porque não há hostname: só fecha.
+	invalid := func() { s.counters.add(func(st *Stats) { st.Invalid++ }) }
 	if b, err := br.Peek(1); err != nil || b[0] == 0xFE {
+		invalid()
 		return
 	}
 
 	hsPkt, err := protocol.ReadPacket(br, maxHandshakeLen)
 	if err != nil {
 		log.Debug("handshake inválido", "err", err)
+		invalid()
 		return
 	}
 	hs, err := protocol.ParseHandshake(hsPkt)
 	if err != nil {
 		log.Debug("handshake inválido", "err", err)
+		invalid()
 		return
 	}
 	c := &conn{client: client, br: br, ip: ip, hs: hs, host: hs.Hostname()}
@@ -169,9 +177,11 @@ func (s *Server) handle(ctx context.Context, client net.Conn) {
 func (s *Server) handleStatus(c *conn, st *state, route *config.Route, hsRaw []byte) {
 	if route == nil {
 		c.log.Debug("status para host sem rota")
+		s.counters.add(func(st *Stats) { st.UnknownHost++ })
 		serveStatus(c, st.cfg.UnknownHost.MOTD)
 		return
 	}
+	s.counters.route(route.Name, func(r *RouteStats) { r.Pings++ })
 	backend, err := s.dial(st, route)
 	if err != nil {
 		c.log.Debug("servidor offline (status)", "route", route.Name, "err", err)
@@ -197,12 +207,14 @@ func (s *Server) handleLogin(c *conn, st *state, route *config.Route, hsRaw []by
 
 	if route == nil {
 		log.Info("tentativa de entrar por host sem rota")
+		s.counters.add(func(st *Stats) { st.UnknownHost++ })
 		protocol.WriteLoginDisconnect(c.client, st.cfg.UnknownHost.KickMessage)
 		return
 	}
 	backend, err := s.dial(st, route)
 	if err != nil {
 		log.Warn("servidor offline", "route", route.Name, "backend", route.Backend, "err", err)
+		s.counters.route(route.Name, func(r *RouteStats) { r.Offline++ })
 		protocol.WriteLoginDisconnect(c.client, route.OfflineKick)
 		return
 	}
@@ -212,10 +224,16 @@ func (s *Server) handleLogin(c *conn, st *state, route *config.Route, hsRaw []by
 		Backend: route.Backend, Started: time.Now(),
 		kick: func() { c.client.Close(); backend.Close() },
 	}
+	s.counters.route(route.Name, func(r *RouteStats) { r.Logins++ })
 	s.sessions.add(sess)
 	log.Info("jogador entrou", "route", route.Name, "backend", route.Backend)
 	s.pipe(c, route, backend, append(hsRaw, loginPkt.Raw...), sess)
-	s.sessions.remove(sess.ID)
+	s.sessions.remove(sess.ID, func() {
+		s.counters.route(sess.Route, func(r *RouteStats) {
+			r.BytesIn += sess.bytesIn.Load()
+			r.BytesOut += sess.bytesOut.Load()
+		})
+	})
 	log.Info("jogador saiu", "route", route.Name,
 		"duracao", time.Since(sess.Started).Round(time.Second),
 		"bytes_in", sess.bytesIn.Load(), "bytes_out", sess.bytesOut.Load())
@@ -242,6 +260,9 @@ func (s *Server) pipe(c *conn, route *config.Route, backend net.Conn, prefix []b
 	}
 	if _, err := backend.Write(prefix); err != nil {
 		return
+	}
+	if sess != nil {
+		sess.bytesIn.Add(int64(len(prefix)))
 	}
 
 	var toBackend, toClient io.Writer = backend, c.client

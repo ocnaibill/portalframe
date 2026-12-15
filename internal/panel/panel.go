@@ -28,7 +28,7 @@ var webFS embed.FS
 const (
 	cookieName   = "portalframe_session"
 	csrfHeader   = "X-Portalframe"
-	statusTTL    = 5 * time.Second
+	statusTTL    = 3 * time.Second
 	statusLimit  = 2 * time.Second
 	maxBodyBytes = 1 << 20
 )
@@ -37,6 +37,8 @@ const (
 type Proxy interface {
 	Sessions() []proxy.SessionInfo
 	Kick(id uint64) bool
+	Stats() proxy.Stats
+	Changed() <-chan struct{} // fecha quando alguém entra ou sai
 }
 
 type Panel struct {
@@ -55,8 +57,9 @@ type Panel struct {
 	setupToken  string            // código para criar o primeiro usuário (vazio se já existe usuário)
 	pendingTOTP map[string]string // usuário -> segredo aguardando confirmação
 
-	status *statusCache
-	skins  *skinCache
+	status  *statusCache
+	skins   *skinCache
+	metrics *metrics
 }
 
 func New(store *config.Store, p Proxy, users *auth.Users, version string, log *slog.Logger) *Panel {
@@ -73,6 +76,7 @@ func New(store *config.Store, p Proxy, users *auth.Users, version string, log *s
 		pendingTOTP: map[string]string{},
 		status:      newStatusCache(),
 		skins:       newSkinCache(),
+		metrics:     newMetrics(),
 	}
 	if users.Count() == 0 {
 		pn.setupToken = newSetupToken()
@@ -107,6 +111,8 @@ func (p *Panel) Handler() http.Handler {
 	mux.Handle("GET /api/config", p.auth(p.handleGetConfig))
 	mux.Handle("PUT /api/config", p.auth(p.handlePutConfig))
 	mux.Handle("GET /api/overview", p.auth(p.handleOverview))
+	mux.Handle("GET /api/events", p.auth(p.handleEvents))
+	mux.Handle("GET /api/metrics", p.auth(p.handleMetrics))
 	mux.Handle("DELETE /api/sessions/{id}", p.auth(p.handleKick))
 	mux.Handle("POST /api/test-backend", p.auth(p.handleTestBackend))
 	mux.Handle("GET /api/skins/{name}", p.auth(p.handleSkin))
@@ -131,6 +137,12 @@ func (p *Panel) Serve(ctx context.Context, addr string) error {
 		Handler:           p.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	collected := make(chan struct{})
+	go func() {
+		defer close(collected)
+		p.collect(ctx)
+	}()
+	defer func() { <-collected }() // espera as métricas serem salvas
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -211,6 +223,11 @@ type routeOverview struct {
 }
 
 func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, p.overview(r.Context()))
+}
+
+// overview é o estado ao vivo: servidores (com status) e jogadores.
+func (p *Panel) overview(ctx context.Context) map[string]any {
 	cfg, rev := p.store.Current()
 	sessions := p.proxy.Sessions()
 
@@ -226,7 +243,7 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			st, err := p.status.get(r.Context(), rt.Backend, rt.Hosts[0])
+			st, err := p.status.get(ctx, rt.Backend, rt.Hosts[0])
 			routes[i].Online = err == nil
 			routes[i].Status = st
 			if err != nil {
@@ -236,14 +253,14 @@ func (p *Panel) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"revision": rev,
 		"version":  p.version,
 		"listen":   cfg.Listen,
 		"uptime":   int(time.Since(p.started).Seconds()),
 		"routes":   routes,
 		"sessions": sessions,
-	})
+	}
 }
 
 func (p *Panel) handleKick(w http.ResponseWriter, r *http.Request) {
@@ -296,6 +313,14 @@ type statusCache struct {
 }
 
 func newStatusCache() *statusCache { return &statusCache{m: map[string]statusEntry{}} }
+
+// expire faz a próxima consulta ir ao servidor (ex.: alguém acabou de entrar
+// e a contagem de jogadores dele mudou).
+func (c *statusCache) expire() {
+	c.mu.Lock()
+	clear(c.m)
+	c.mu.Unlock()
+}
 
 // get consulta o servidor no máximo a cada statusTTL, para várias abas
 // abertas no painel não ficarem pingando o servidor sem parar.

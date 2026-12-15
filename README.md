@@ -30,6 +30,10 @@ repassa os bytes sem mexer em nada. Por isso:
 - **Painel web**: adicionar, editar e remover servidores, aplicar na hora, ver status
   (versão, jogadores, latência, MOTD colorido) e quem está jogando, com botão para desconectar.
 - **Login no painel** com vários usuários, 2FA opcional e bloqueio contra força bruta.
+- **Ao vivo**: o painel atualiza na hora em que alguém entra ou sai, com a carinha da skin
+  de cada jogador.
+- **Métricas**: jogadores online, entradas, tráfego, conexões recusadas, latência e
+  disponibilidade de cada servidor, em 1 hora, 24 horas e 7 dias.
 
 ## Painel web
 
@@ -42,6 +46,15 @@ Ligue em `admin.listen` (ex.: `0.0.0.0:8080`) e abra `http://ip-do-proxy:8080`.
   login a conexão é criptografada e o proxy não consegue mandar mensagem).
 - O painel regrava o YAML, então comentários feitos à mão no arquivo se perdem.
 - A seção `admin` não é editável pelo painel.
+- O painel recebe as atualizações ao vivo por Server-Sent Events (`/api/events`). Atrás de
+  um proxy reverso, desligue o buffer para essa rota (o portalframe já manda
+  `X-Accel-Buffering: no`, que o nginx respeita).
+- As carinhas vêm da API da Mojang, buscadas pelo próprio portalframe (só o nick sai da sua
+  rede) e guardadas em cache por 6 horas. Sem internet ou para nicks sem conta, aparece uma
+  carinha gerada a partir do nick.
+- **Métricas**: uma amostra a cada 10 s, guardada em três resoluções (10 s por 1 hora, 5 min
+  por 24 horas, 1 hora por 7 dias). As de 24 horas e 7 dias são salvas em `metrics.json`, na
+  pasta do `users.json`, a cada 5 minutos e ao desligar.
 - **Não exponha a porta do painel na internet.** Deixe-a acessível só na sua rede (ou via VPN).
 
 ### Login e segurança
@@ -101,7 +114,7 @@ docker logs portalframe | grep codigo   # código para criar o primeiro usuário
 ```
 
 O [compose.yaml](compose.yaml) usa `network_mode: host`, para o proxy enxergar o IP real dos jogadores.
-A pasta `data/` é montada com escrita porque o painel grava nela o `config.yaml` e o `users.json`.
+A pasta `data/` é montada com escrita porque o painel grava nela o `config.yaml`, o `users.json` e o `metrics.json`.
 Recarregar a config editada à mão: `docker kill -s HUP portalframe`.
 
 ### Binário num LXC (sem Docker)
@@ -124,4 +137,4 @@ go run ./cmd/portalframe -config config.example.yaml
 ## Próximos passos
 
 1. Integração com o Crafty Controller: importar servidores, ligar ao entrar, desligar quando vazio.
-2. Métricas Prometheus, histórico de sessões, ban por IP e por nick.
+2. Endpoint Prometheus, histórico de sessões, ban por IP e por nick.

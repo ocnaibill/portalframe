@@ -6,6 +6,7 @@ const state = {
   draft: null,     // config sendo editada no painel
   overview: null,  // status ao vivo (servidores e jogadores)
   editing: -1,     // índice do servidor aberto no editor (-1 = novo)
+  tab: "servers",  // aba aberta
   timer: null,
 };
 
@@ -43,7 +44,18 @@ function icon(id, cls = "icon") {
 }
 
 // Carinha da skin (8x8, servida pelo portalframe; nick inválido vira carinha gerada).
-const skin = (name) => h("img", { class: "skin", src: `/api/skins/${encodeURIComponent(name)}`, alt: "", loading: "lazy", width: 24, height: 24 });
+// Cada vista guarda as suas imagens: ao redesenhar, a mesma <img> é reaproveitada
+// e a carinha não pisca nem é baixada de novo.
+const skinCaches = { servers: new Map(), players: new Map() };
+function skin(name, cache) {
+  const key = name.toLowerCase();
+  let img = cache?.get(key);
+  if (!img) {
+    img = h("img", { class: "skin", src: `/api/skins/${encodeURIComponent(name)}`, alt: "", width: 24, height: 24 });
+    cache?.set(key, img);
+  }
+  return img;
+}
 
 // ---------- API ----------
 class ApiError extends Error {
@@ -129,6 +141,8 @@ function fmtDuration(seconds) {
   return `${s}s`;
 }
 
+const fmtClock = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
 function fmtBytes(n) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let i = 0;
@@ -187,22 +201,54 @@ async function loadConfig() {
   renderAll();
 }
 
+function renderLive() {
+  renderServers();
+  renderPlayers();
+  renderMeta();
+  if (state.tab === "metrics") renderMetricsNow();
+}
+
 async function refreshOverview() {
   try {
     state.overview = await api("GET", "/api/overview");
-    renderServers();
-    renderPlayers();
-    renderMeta();
+    renderLive();
   } catch (e) {
     if (e.status !== 401) console.warn(e);
   }
 }
 
+// Ao vivo: o servidor manda a visão geral assim que alguém entra ou sai
+// (e a cada 3 s, para latência e contagem). Se cair, o navegador reconecta.
+let events = null, reconnectTimer = null;
 function startPolling() {
   stopPolling();
-  state.timer = setInterval(() => { if (!document.hidden) refreshOverview(); }, 5000);
+  events = new EventSource("/api/events");
+  events.addEventListener("overview", (ev) => {
+    state.overview = JSON.parse(ev.data);
+    setLive(true);
+    renderLive();
+  });
+  events.addEventListener("logout", () => { stopPolling(); showLogin(); });
+  events.addEventListener("error", async () => {
+    setLive(false);
+    if (events?.readyState !== EventSource.CLOSED) return; // o navegador já está tentando de novo
+    const s = await api("GET", "/api/session").catch(() => null);
+    if (s && !s.authenticated) { stopPolling(); showLogin(); return; }
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(startPolling, 3000);
+  });
 }
-function stopPolling() { clearInterval(state.timer); state.timer = null; }
+function stopPolling() {
+  events?.close();
+  events = null;
+  clearTimeout(reconnectTimer);
+}
+
+function setLive(ok) {
+  $("#live-dot").className = "sq " + (ok ? "ok live" : "warn");
+  $("#status-port").parentElement.classList.toggle("ok-text", ok);
+  if (!ok) $("#status-port").textContent = "Reconectando…";
+}
 
 function renderAll() {
   renderServers();
@@ -265,12 +311,31 @@ function renderServers() {
       "Clique em “Novo servidor” para ligar um endereço a um servidor da sua rede."));
     return;
   }
-  wrap.replaceChildren(...routes.map((r, i) => serverCard(r, i)));
+  const cards = routes.map((r, i) => cachedCard(r, i));
+  // Só mexe no DOM se algum card mudou: hover e cliques não são interrompidos.
+  const same = cards.length === wrap.children.length && cards.every((c, i) => wrap.children[i] === c);
+  if (!same) wrap.replaceChildren(...cards);
+}
+
+// Um card só é redesenhado quando o que ele mostra muda.
+const cardCache = new Map();
+function cachedCard(route, index) {
+  const savedRoute = state.saved?.config.routes.find((x) => x.name === route.name);
+  const live = savedRoute ? liveRoute(route.name) : null;
+  const sig = JSON.stringify([index, route, savedRoute, live && {
+    online: live.online, error: live.error, status: live.status,
+    players: live.players.map((p) => [p.id, p.player, p.ip]),
+  }]);
+  const hit = cardCache.get(route.name);
+  if (hit?.sig === sig) return hit.el;
+  const el = serverCard(route, index, hit?.players);
+  cardCache.set(route.name, { sig, el, players: new Set((live?.players || []).map((p) => p.id)) });
+  return el;
 }
 
 const MAX_HEADS = 8, NAMED_HEADS = 3;
 
-function serverCard(route, index) {
+function serverCard(route, index, seen) {
   const savedRoute = state.saved?.config.routes.find((x) => x.name === route.name);
   const pending = !savedRoute || !sameJSON(savedRoute, route);
   // Editado mas com o mesmo nome: o status ao vivo ainda é o da versão aplicada.
@@ -311,11 +376,11 @@ function serverCard(route, index) {
   // Jogadores: carinhas de quem entrou pelo proxy.
   const players = live?.players || [];
   const count = online ? `${st.players_online} / ${st.players_max}` : live ? "0" : "—";
-  const now = Date.now();
+  // Quem acabou de entrar aparece com uma animação curta.
   const heads = players.slice(0, MAX_HEADS).map((p, i) => h("div", {
-    class: "head" + (i < NAMED_HEADS ? " named" : ""),
-    title: `${p.player} · ${p.ip} · há ${fmtDuration((now - Date.parse(p.started)) / 1000)}`,
-  }, skin(p.player), i < NAMED_HEADS ? h("span", {}, p.player) : null));
+    class: "head" + (i < NAMED_HEADS ? " named" : "") + (seen && !seen.has(p.id) ? " joined" : ""),
+    title: `${p.player} · ${p.ip} · entrou às ${fmtClock(p.started)}`,
+  }, skin(p.player, skinCaches.servers), i < NAMED_HEADS ? h("span", {}, p.player) : null));
   if (players.length > MAX_HEADS) heads.push(h("span", { class: "more" }, `+${players.length - MAX_HEADS}`));
 
   const side = h("div", { class: "server-side" },
@@ -453,32 +518,60 @@ document.addEventListener("input", (ev) => {
 });
 
 // ---------- jogadores ----------
+// A tabela é montada uma vez; cada linha fica guardada pelo id da sessão e
+// só os números (tempo e tráfego) são atualizados a cada evento.
+const playerRows = new Map();
+let playersTable = null;
+
 function renderPlayers() {
   const wrap = $("#players");
   const sessions = state.overview?.sessions || [];
   if (!sessions.length) {
-    wrap.replaceChildren(h("div", { class: "empty" },
-      h("strong", {}, "Ninguém jogando agora"),
-      "Quando alguém entrar por um dos endereços, aparece aqui."));
+    playerRows.clear();
+    playersTable = null;
+    if (!wrap.querySelector(".empty")) {
+      wrap.replaceChildren(h("div", { class: "empty" },
+        h("strong", {}, "Ninguém jogando agora"),
+        "Quando alguém entrar por um dos endereços, aparece aqui."));
+    }
     return;
   }
+  if (!playersTable) {
+    playersTable = h("tbody");
+    wrap.replaceChildren(h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {},
+        ["Jogador", "Servidor", "Endereço usado", "IP", "Conectado há", "Tráfego", ""].map((t) => h("th", {}, t)))),
+      playersTable)));
+  }
   const now = Date.now();
-  wrap.replaceChildren(h("div", { class: "table-wrap" }, h("table", {},
-    h("thead", {}, h("tr", {},
-      ["Jogador", "Servidor", "Endereço usado", "IP", "Conectado há", "Tráfego", ""].map((t) => h("th", {}, t)))),
-    h("tbody", {}, sessions.map((s) => h("tr", {},
-      h("td", {}, h("div", { class: "player" }, skin(s.player), s.player)),
-      h("td", {}, s.route),
-      h("td", { class: "mono" }, h("span", { class: "dest" }, s.host)),
-      h("td", { class: "mono" }, s.ip),
-      h("td", { class: "mono" }, fmtDuration((now - Date.parse(s.started)) / 1000)),
-      h("td", { class: "traffic" }, `↑ ${fmtBytes(s.bytes_in)} · ↓ ${fmtBytes(s.bytes_out)}`),
-      h("td", {}, h("button", {
-        class: "btn btn-sm btn-danger",
-        type: "button",
-        title: "Fecha a conexão. O jogador vê “conexão perdida”.",
-        onclick: () => kick(s),
-      }, "Desconectar"))))))));
+  const ids = new Set(sessions.map((s) => s.id));
+  for (const id of playerRows.keys()) if (!ids.has(id)) playerRows.delete(id);
+  const rows = sessions.map((s) => {
+    let row = playerRows.get(s.id);
+    if (!row) {
+      const dur = h("td", { class: "mono" });
+      const traffic = h("td", { class: "traffic" });
+      const tr = h("tr", { class: playerRows.size || playersTable.children.length ? "joined" : "" },
+        h("td", {}, h("div", { class: "player" }, skin(s.player, skinCaches.players), s.player)),
+        h("td", {}, s.route),
+        h("td", { class: "mono" }, h("span", { class: "dest" }, s.host)),
+        h("td", { class: "mono" }, s.ip),
+        dur, traffic,
+        h("td", {}, h("button", {
+          class: "btn btn-sm btn-danger",
+          type: "button",
+          title: "Fecha a conexão. O jogador vê “conexão perdida”.",
+          onclick: () => kick(s),
+        }, "Desconectar")));
+      row = { tr, dur, traffic };
+      playerRows.set(s.id, row);
+    }
+    row.dur.textContent = fmtDuration((now - Date.parse(s.started)) / 1000);
+    row.traffic.textContent = `↑ ${fmtBytes(s.bytes_in)} · ↓ ${fmtBytes(s.bytes_out)}`;
+    return row.tr;
+  });
+  const same = rows.length === playersTable.children.length && rows.every((r, i) => playersTable.children[i] === r);
+  if (!same) playersTable.replaceChildren(...rows);
 }
 
 async function kick(s) {
@@ -564,7 +657,9 @@ for (const tab of $$(".tab")) {
       t.setAttribute("aria-selected", t === tab);
     }
     for (const p of $$(".tab-panel")) p.hidden = p.id !== "tab-" + tab.dataset.tab;
-    if (tab.dataset.tab === "account") loadAccount().catch((e) => toast(e.message, "bad"));
+    state.tab = tab.dataset.tab;
+    if (state.tab === "account") loadAccount().catch((e) => toast(e.message, "bad"));
+    if (state.tab === "metrics") startMetrics(); else stopMetrics();
   });
 }
 

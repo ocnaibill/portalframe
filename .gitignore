@@ -4,3 +4,4 @@
 /data/
 .env
 /users.json
+/metrics.json
