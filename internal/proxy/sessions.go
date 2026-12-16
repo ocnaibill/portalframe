@@ -18,9 +18,10 @@ type Session struct {
 	Route    string
 	Backend  string
 	Started  time.Time
-	bytesIn  atomic.Int64 // cliente -> servidor
-	bytesOut atomic.Int64 // servidor -> cliente
-	kick     func()       // fecha a conexão do jogador
+	bytesIn  atomic.Int64           // cliente -> servidor
+	bytesOut atomic.Int64           // servidor -> cliente
+	kick     func()                 // fecha a conexão do jogador
+	kicked   atomic.Pointer[string] // motivo, se o painel desconectou
 }
 
 // SessionInfo é uma cópia de uma Session para leitura (painel, métricas).
@@ -89,13 +90,17 @@ func (s *Sessions) remove(id uint64, done func()) {
 	s.notify()
 }
 
-// Kick fecha a conexão da sessão id. Devolve false se ela não existe mais.
-func (s *Sessions) Kick(id uint64) bool {
+// Kick fecha a conexão da sessão id, guardando o motivo para o histórico.
+// Devolve false se ela não existe mais.
+func (s *Sessions) Kick(id uint64, reason string) bool {
 	s.mu.Lock()
 	sess, ok := s.m[id]
 	s.mu.Unlock()
-	if ok && sess.kick != nil {
-		sess.kick()
+	if ok {
+		sess.kicked.CompareAndSwap(nil, &reason)
+		if sess.kick != nil {
+			sess.kick()
+		}
 	}
 	return ok
 }

@@ -185,6 +185,7 @@ async function showApp(user) {
   await loadConfig();
   await refreshOverview();
   startPolling();
+  loadBans();
 }
 
 // Decide a tela inicial: configuração (sem usuários), login ou o painel.
@@ -206,6 +207,7 @@ function renderLive() {
   renderPlayers();
   renderMeta();
   if (state.tab === "metrics") renderMetricsNow();
+  if (state.tab === "history") historyLive();
 }
 
 async function refreshOverview() {
@@ -557,12 +559,19 @@ function renderPlayers() {
         h("td", { class: "mono" }, h("span", { class: "dest" }, s.host)),
         h("td", { class: "mono" }, s.ip),
         dur, traffic,
-        h("td", {}, h("button", {
-          class: "btn btn-sm btn-danger",
-          type: "button",
-          title: "Fecha a conexão. O jogador vê “conexão perdida”.",
-          onclick: () => kick(s),
-        }, "Desconectar")));
+        h("td", {}, h("div", { class: "row-actions" },
+          h("button", {
+            class: "btn btn-sm",
+            type: "button",
+            title: "Fecha a conexão. O jogador vê “conexão perdida”.",
+            onclick: () => kick(s),
+          }, "Desconectar"),
+          h("button", {
+            class: "btn btn-sm btn-danger",
+            type: "button",
+            title: "Banir por nick ou IP. Ele é desconectado na hora.",
+            onclick: () => openBanDialog({ nick: s.player, ip: s.ip }),
+          }, "Banir"))));
       row = { tr, dur, traffic };
       playerRows.set(s.id, row);
     }
@@ -660,6 +669,8 @@ for (const tab of $$(".tab")) {
     state.tab = tab.dataset.tab;
     if (state.tab === "account") loadAccount().catch((e) => toast(e.message, "bad"));
     if (state.tab === "metrics") startMetrics(); else stopMetrics();
+    if (state.tab === "history") loadHistory();
+    if (state.tab === "bans") loadBans();
   });
 }
 

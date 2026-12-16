@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ocnaibill/portalframe/internal/bans"
 	"github.com/ocnaibill/portalframe/internal/config"
+	"github.com/ocnaibill/portalframe/internal/history"
 	"github.com/ocnaibill/portalframe/internal/protocol"
 )
 
@@ -291,5 +293,78 @@ func TestLimiter(t *testing.T) {
 	}
 	if _, ok := l.Acquire("1.1.1.1"); ok {
 		t.Fatal("release duplo não pode liberar vaga extra")
+	}
+}
+
+func TestBansAndHistory(t *testing.T) {
+	hs := handshake("server1.test", protocol.StateLogin)
+	login := loginStart("Steve")
+	b1 := newFakeBackend(t, len(hs)+len(login))
+	addr, srv := startProxy(t, `
+listen: 127.0.0.1:0
+routes:
+  - name: s1
+    hosts: [server1.test]
+    backend: `+b1.ln.Addr().String()+`
+`)
+	bl := bans.NewMemory()
+	hist := history.NewMemory()
+	srv.SetBans(bl)
+	srv.SetHistory(hist)
+
+	// Nick banido: recebe a mensagem e não chega ao servidor.
+	if _, err := bl.Add(bans.KindNick, "Griefer", "quebrou a vila", "", 0); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, addr)
+	c.Write(append(append([]byte{}, handshake("server1.test", protocol.StateLogin)...), loginStart("griefer")...))
+	pkt, err := protocol.ReadPacket(bufio.NewReader(c), 64*1024)
+	if err != nil || pkt.ID != 0x00 || !strings.Contains(string(pkt.Data), "quebrou a vila") {
+		t.Fatalf("kick do ban: %v %q", err, pkt.Data)
+	}
+
+	// IP banido: a lista de servidores nem responde.
+	ipBan, _ := bl.Add(bans.KindIP, "127.0.0.0/8", "", "", 0)
+	c2 := dial(t, addr)
+	c2.Write(append(handshake("server1.test", protocol.StateStatus), protocol.EncodePacket(0x00, nil)...))
+	if _, err := protocol.ReadPacket(bufio.NewReader(c2), 64*1024); err == nil {
+		t.Fatal("IP banido recebeu o status")
+	}
+	bl.Remove(ipBan.ID)
+
+	// Jogador normal, desconectado pelo painel: vai para o histórico com o motivo.
+	c3 := dial(t, addr)
+	c3.Write(append(append(append([]byte{}, hs...), login...), "ping"...))
+	<-b1.received
+	io.ReadFull(c3, make([]byte, 9))
+	ch := srv.Changed()
+	if !srv.Kick(srv.Sessions()[0].ID, "desconectado pelo painel") {
+		t.Fatal("Kick falhou")
+	}
+	select {
+	case <-ch:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sessão não fechou")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	var evs []history.Event
+	for time.Now().Before(deadline) {
+		if evs, _ = hist.Query(history.Filter{}); len(evs) == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(evs) != 2 {
+		t.Fatalf("histórico: %+v", evs)
+	}
+	played, banned := evs[0], evs[1]
+	if played.Outcome != history.OutcomePlayed || played.Player != "Steve" || played.Route != "s1" || played.Reason != "desconectado pelo painel" || played.BytesIn == 0 {
+		t.Fatalf("evento da sessão: %+v", played)
+	}
+	if banned.Outcome != history.OutcomeBanned || banned.Player != "griefer" || !strings.Contains(banned.Reason, "quebrou a vila") {
+		t.Fatalf("evento do ban: %+v", banned)
+	}
+	if st := srv.Stats(); st.Banned != 2 {
+		t.Fatalf("Banned = %d", st.Banned)
 	}
 }

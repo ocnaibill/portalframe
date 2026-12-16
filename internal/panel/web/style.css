@@ -269,6 +269,25 @@ td .dest { color: var(--secondary); }
 .traffic { color: var(--on-surface-variant); font: 500 12px/16px var(--mono); }
 .avatar { width: 28px; height: 28px; flex: none; display: grid; place-items: center; font: 700 13px/1 var(--mono); color: #fff; }
 
+.row-actions { display: flex; gap: var(--sm); justify-content: flex-end; }
+td .reason { margin-top: 2px; max-width: 260px; white-space: normal; }
+td.nowrap, .nowrap { white-space: nowrap; }
+.small { font-size: 12px; line-height: 16px; }
+
+/* ---- histórico e bans ---- */
+.link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.link:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.link:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+button.player { font-weight: 600; }
+.filters { display: flex; gap: var(--md); flex-wrap: wrap; align-items: flex-end; margin-bottom: var(--md); }
+.filters .filter-search { flex: 2 1 240px; }
+.filters .filter-select { flex: 1 1 160px; max-width: 240px; }
+.filters [hidden] { display: none; }
+.more-row { display: flex; justify-content: center; margin-top: var(--md); }
+.btn-xs .icon { width: 14px; height: 14px; }
+.dialog-sm { width: min(520px, calc(100% - 32px)); }
+.ban-kind { flex: 0 0 120px; }
+
 /* ---- configurações e conta ---- */
 .settings { display: grid; gap: var(--md); max-width: 780px; }
 .list { display: flex; flex-direction: column; border: 1px solid var(--outline-variant); background: var(--surface-low); }
@@ -352,12 +371,12 @@ body.has-dirty .toast { bottom: 72px; }
   --series-other: #8a8496;
 }
 .segmented { display: inline-flex; border: 1px solid var(--outline-variant); background: var(--surface-lowest); }
-.range-btn { appearance: none; border: 0; border-right: 1px solid var(--outline-variant); background: transparent; cursor: pointer;
+.segmented > button { appearance: none; border: 0; border-right: 1px solid var(--outline-variant); background: transparent; cursor: pointer;
   padding: 6px var(--md); font: 600 13px/20px var(--font); color: var(--on-surface-variant); transition: background-color var(--state), color var(--state); }
-.range-btn:last-child { border-right: 0; }
-.range-btn:hover { color: var(--on-surface); background: var(--surface-container); }
-.range-btn.active { background: var(--surface-high); color: var(--primary); box-shadow: inset 0 -2px 0 var(--primary); }
-.range-btn:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+.segmented > button:last-child { border-right: 0; }
+.segmented > button:hover { color: var(--on-surface); background: var(--surface-container); }
+.segmented > button.active { background: var(--surface-high); color: var(--primary); box-shadow: inset 0 -2px 0 var(--primary); }
+.segmented > button:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--md); margin-bottom: var(--md); }
 .tile { background: var(--surface-container); border: 1px solid var(--outline-variant); border-top: 2px solid var(--primary);

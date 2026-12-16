@@ -13,7 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ocnaibill/portalframe/internal/bans"
 	"github.com/ocnaibill/portalframe/internal/config"
+	"github.com/ocnaibill/portalframe/internal/history"
 	"github.com/ocnaibill/portalframe/internal/protocol"
 )
 
@@ -31,6 +33,20 @@ type Server struct {
 	counters *counters
 	sessions *Sessions
 	conns    sync.WaitGroup
+	bans     atomic.Pointer[bans.List]
+	history  atomic.Pointer[history.Store]
+}
+
+// SetBans liga a lista de bans (nil desliga).
+func (s *Server) SetBans(l *bans.List) { s.bans.Store(l) }
+
+// SetHistory liga o registro de entradas (nil desliga).
+func (s *Server) SetHistory(h *history.Store) { s.history.Store(h) }
+
+func (s *Server) record(e history.Event) {
+	if h := s.history.Load(); h != nil {
+		h.Record(e)
+	}
 }
 
 type state struct {
@@ -68,7 +84,8 @@ func (s *Server) Sessions() []SessionInfo { return s.sessions.List() }
 
 // Kick desconecta a sessão id. O jogador vê "conexão perdida": depois do
 // login a conexão é criptografada e o proxy não consegue mandar uma mensagem.
-func (s *Server) Kick(id uint64) bool { return s.sessions.Kick(id) }
+// reason vai para o histórico.
+func (s *Server) Kick(id uint64, reason string) bool { return s.sessions.Kick(id, reason) }
 
 // Serve aceita conexões em ln até ctx ser cancelado. Ao sair, fecha o
 // listener e espera as conexões em andamento terminarem.
@@ -181,6 +198,11 @@ func (s *Server) handleStatus(c *conn, st *state, route *config.Route, hsRaw []b
 		serveStatus(c, st.cfg.UnknownHost.MOTD)
 		return
 	}
+	if b := s.bans.Load().Match(c.ip, ""); b != nil {
+		// IP banido nem vê o servidor na lista.
+		s.counters.add(func(st *Stats) { st.Banned++ })
+		return
+	}
 	s.counters.route(route.Name, func(r *RouteStats) { r.Pings++ })
 	backend, err := s.dial(st, route)
 	if err != nil {
@@ -204,10 +226,24 @@ func (s *Server) handleLogin(c *conn, st *state, route *config.Route, hsRaw []by
 		player = "?"
 	}
 	log := c.log.With("player", player)
+	ev := history.Event{Player: player, IP: c.ip, Host: c.host, Started: time.Now()}
+	if route != nil {
+		ev.Route = route.Name
+	}
 
+	if b := s.bans.Load().Match(c.ip, player); b != nil {
+		log.Info("jogador banido barrado", "ban", b.Kind+":"+b.Value)
+		s.counters.add(func(st *Stats) { st.Banned++ })
+		ev.Outcome, ev.Reason = history.OutcomeBanned, banReason(b)
+		s.record(ev)
+		protocol.WriteLoginDisconnect(c.client, bans.Message(b))
+		return
+	}
 	if route == nil {
 		log.Info("tentativa de entrar por host sem rota")
 		s.counters.add(func(st *Stats) { st.UnknownHost++ })
+		ev.Outcome = history.OutcomeUnknown
+		s.record(ev)
 		protocol.WriteLoginDisconnect(c.client, st.cfg.UnknownHost.KickMessage)
 		return
 	}
@@ -215,6 +251,8 @@ func (s *Server) handleLogin(c *conn, st *state, route *config.Route, hsRaw []by
 	if err != nil {
 		log.Warn("servidor offline", "route", route.Name, "backend", route.Backend, "err", err)
 		s.counters.route(route.Name, func(r *RouteStats) { r.Offline++ })
+		ev.Outcome = history.OutcomeOffline
+		s.record(ev)
 		protocol.WriteLoginDisconnect(c.client, route.OfflineKick)
 		return
 	}
@@ -234,9 +272,25 @@ func (s *Server) handleLogin(c *conn, st *state, route *config.Route, hsRaw []by
 			r.BytesOut += sess.bytesOut.Load()
 		})
 	})
+	ev.Outcome = history.OutcomePlayed
+	ev.Seconds = int64(time.Since(sess.Started).Round(time.Second) / time.Second)
+	ev.BytesIn, ev.BytesOut = sess.bytesIn.Load(), sess.bytesOut.Load()
+	if r := sess.kicked.Load(); r != nil {
+		ev.Reason = *r
+	}
+	s.record(ev)
 	log.Info("jogador saiu", "route", route.Name,
 		"duracao", time.Since(sess.Started).Round(time.Second),
 		"bytes_in", sess.bytesIn.Load(), "bytes_out", sess.bytesOut.Load())
+}
+
+// banReason descreve o ban para o histórico.
+func banReason(b *bans.Ban) string {
+	r := "ban de " + b.Kind + " " + b.Value
+	if b.Reason != "" {
+		r += ": " + b.Reason
+	}
+	return r
 }
 
 func (s *Server) dial(st *state, route *config.Route) (net.Conn, error) {

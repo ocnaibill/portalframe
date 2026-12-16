@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/ocnaibill/portalframe/internal/auth"
+	"github.com/ocnaibill/portalframe/internal/bans"
 	"github.com/ocnaibill/portalframe/internal/config"
+	"github.com/ocnaibill/portalframe/internal/history"
 	"github.com/ocnaibill/portalframe/internal/protocol"
 	"github.com/ocnaibill/portalframe/internal/proxy"
 )
@@ -36,7 +38,7 @@ const (
 // Proxy é o que o painel precisa do proxy.
 type Proxy interface {
 	Sessions() []proxy.SessionInfo
-	Kick(id uint64) bool
+	Kick(id uint64, reason string) bool
 	Stats() proxy.Stats
 	Changed() <-chan struct{} // fecha quando alguém entra ou sai
 }
@@ -60,6 +62,8 @@ type Panel struct {
 	status  *statusCache
 	skins   *skinCache
 	metrics *metrics
+	bans    *bans.List
+	history *history.Store
 }
 
 func New(store *config.Store, p Proxy, users *auth.Users, version string, log *slog.Logger) *Panel {
@@ -77,6 +81,8 @@ func New(store *config.Store, p Proxy, users *auth.Users, version string, log *s
 		status:      newStatusCache(),
 		skins:       newSkinCache(log),
 		metrics:     newMetrics(),
+		bans:        bans.NewMemory(),
+		history:     history.NewMemory(),
 	}
 	if users.Count() == 0 {
 		pn.setupToken = newSetupToken()
@@ -116,6 +122,11 @@ func (p *Panel) Handler() http.Handler {
 	mux.Handle("DELETE /api/sessions/{id}", p.auth(p.handleKick))
 	mux.Handle("POST /api/test-backend", p.auth(p.handleTestBackend))
 	mux.Handle("GET /api/skins/{name}", p.auth(p.handleSkin))
+	mux.Handle("GET /api/bans", p.auth(p.handleListBans))
+	mux.Handle("POST /api/bans", p.auth(p.handleCreateBan))
+	mux.Handle("DELETE /api/bans/{id}", p.auth(p.handleDeleteBan))
+	mux.Handle("GET /api/history", p.auth(p.handleHistory))
+	mux.Handle("GET /api/history/players", p.auth(p.handleHistoryPlayers))
 
 	// conta e usuários
 	mux.Handle("GET /api/account", p.auth(p.handleAccount))
@@ -269,7 +280,7 @@ func (p *Panel) handleKick(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "ID inválido.")
 		return
 	}
-	if !p.proxy.Kick(id) {
+	if !p.proxy.Kick(id, "desconectado pelo painel por "+sessionFrom(r).Username) {
 		writeError(w, http.StatusNotFound, "Esse jogador já saiu.")
 		return
 	}

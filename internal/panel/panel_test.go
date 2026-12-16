@@ -20,7 +20,10 @@ import (
 	"github.com/ocnaibill/portalframe/internal/proxy"
 )
 
-type fakeProxy struct{ kicked []uint64 }
+type fakeProxy struct {
+	kicked  []uint64
+	reasons []string
+}
 
 func (f *fakeProxy) Sessions() []proxy.SessionInfo {
 	return []proxy.SessionInfo{{ID: 7, Player: "Steve", Route: "s1", Started: time.Now()}}
@@ -32,8 +35,9 @@ func (f *fakeProxy) Stats() proxy.Stats {
 
 func (f *fakeProxy) Changed() <-chan struct{} { return make(chan struct{}) }
 
-func (f *fakeProxy) Kick(id uint64) bool {
+func (f *fakeProxy) Kick(id uint64, reason string) bool {
 	f.kicked = append(f.kicked, id)
+	f.reasons = append(f.reasons, reason)
 	return id == 7
 }
 

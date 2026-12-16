@@ -5,3 +5,5 @@
 .env
 /users.json
 /metrics.json
+/bans.json
+/history.jsonl

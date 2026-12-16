@@ -34,6 +34,10 @@ repassa os bytes sem mexer em nada. Por isso:
   de cada jogador.
 - **Métricas**: jogadores online, entradas, tráfego, conexões recusadas, latência e
   disponibilidade de cada servidor, em 1 hora, 24 horas e 7 dias.
+- **Histórico**: quem entrou, quando, por quanto tempo e de qual IP, e quem foi barrado
+  (servidor offline, ban, endereço desconhecido). Últimos 90 dias.
+- **Bans** por nick ou por IP (endereço ou faixa, ex.: `203.0.113.0/24`), com motivo e
+  duração. Valem na hora e derrubam quem já estiver jogando.
 
 ## Painel web
 
@@ -55,6 +59,11 @@ Ligue em `admin.listen` (ex.: `0.0.0.0:8080`) e abra `http://ip-do-proxy:8080`.
 - **Métricas**: uma amostra a cada 10 s, guardada em três resoluções (10 s por 1 hora, 5 min
   por 24 horas, 1 hora por 7 dias). As de 24 horas e 7 dias são salvas em `metrics.json`, na
   pasta do `users.json`, a cada 5 minutos e ao desligar.
+- **Bans** valem na hora, sem passar pelo **Aplicar**, e ficam em `bans.json`. Quem tem
+  ban de nick vê a mensagem com o motivo (e até quando) ao tentar entrar; IP banido nem
+  vê o servidor na lista. O botão **Banir** também aparece na aba Jogadores e no Histórico.
+- **Histórico** fica em `history.jsonl` (uma linha por entrada), com os últimos 90 dias e
+  no máximo 50 mil entradas. Bans e histórico funcionam mesmo com o painel desligado.
 - **Não exponha a porta do painel na internet.** Deixe-a acessível só na sua rede (ou via VPN).
 
 ### Login e segurança
@@ -114,7 +123,7 @@ docker logs portalframe | grep codigo   # código para criar o primeiro usuário
 ```
 
 O [compose.yaml](compose.yaml) usa `network_mode: host`, para o proxy enxergar o IP real dos jogadores.
-A pasta `data/` é montada com escrita porque o painel grava nela o `config.yaml`, o `users.json` e o `metrics.json`.
+A pasta `data/` é montada com escrita porque o painel grava nela o `config.yaml`, o `users.json`, o `metrics.json`, o `bans.json` e o `history.jsonl`.
 Recarregar a config editada à mão: `docker kill -s HUP portalframe`.
 
 ### Binário num LXC (sem Docker)
@@ -137,4 +146,4 @@ go run ./cmd/portalframe -config config.example.yaml
 ## Próximos passos
 
 1. Integração com o Crafty Controller: importar servidores, ligar ao entrar, desligar quando vazio.
-2. Endpoint Prometheus, histórico de sessões, ban por IP e por nick.
+2. Endpoint Prometheus.

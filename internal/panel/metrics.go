@@ -44,7 +44,7 @@ type point struct {
 	Players  int                    `json:"players"` // pico do total de jogadores
 	Logins   int64                  `json:"logins"`
 	Pings    int64                  `json:"pings"`
-	Rejected int64                  `json:"rejected"` // limite por IP, endereço desconhecido, inválidas
+	Rejected int64                  `json:"rejected"` // limite por IP, endereço desconhecido, inválidas, bans
 	In       int64                  `json:"in"`
 	Out      int64                  `json:"out"`
 	Routes   map[string]*routePoint `json:"routes"`
@@ -247,7 +247,7 @@ func (p *Panel) sample(ctx context.Context, now time.Time) {
 	for name, cur := range st.Routes {
 		pt.Pings += delta(cur.Pings, m.last.Routes[name].Pings)
 	}
-	rejected := func(s proxy.Stats) int64 { return s.RateLimited + s.UnknownHost + s.Invalid }
+	rejected := func(s proxy.Stats) int64 { return s.RateLimited + s.UnknownHost + s.Invalid + s.Banned }
 	pt.Rejected = delta(rejected(st), rejected(m.last))
 	m.last = st
 

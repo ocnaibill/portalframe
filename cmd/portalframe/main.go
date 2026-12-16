@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/ocnaibill/portalframe/internal/auth"
+	"github.com/ocnaibill/portalframe/internal/bans"
 	"github.com/ocnaibill/portalframe/internal/config"
+	"github.com/ocnaibill/portalframe/internal/history"
 	"github.com/ocnaibill/portalframe/internal/panel"
 	"github.com/ocnaibill/portalframe/internal/proxy"
 )
@@ -66,6 +68,22 @@ func main() {
 	}
 
 	srv := proxy.New(cfg, log)
+
+	// Bans e histórico ficam na pasta do users.json e valem mesmo sem o painel.
+	dataDir := filepath.Dir(usersPath(*configPath, cfg))
+	banList, err := bans.Open(filepath.Join(dataDir, "bans.json"))
+	if err != nil {
+		log.Error("não consegui ler os bans", "err", err)
+		os.Exit(1)
+	}
+	hist, err := history.Open(filepath.Join(dataDir, "history.jsonl"))
+	if err != nil {
+		log.Error("não consegui abrir o histórico", "err", err)
+		os.Exit(1)
+	}
+	defer hist.Close()
+	srv.SetBans(banList)
+	srv.SetHistory(hist)
 	store.OnChange(func(c *config.Config) {
 		setLevel(level, c.LogLevel)
 		srv.Apply(c)
@@ -99,7 +117,8 @@ func main() {
 		close(panelDone)
 	} else {
 		p := panel.New(store, srv, users, version, log)
-		p.SetMetricsFile(filepath.Join(filepath.Dir(usersPath(*configPath, cfg)), "metrics.json"))
+		p.SetMetricsFile(filepath.Join(dataDir, "metrics.json"))
+		p.SetModeration(banList, hist)
 		if tok := p.SetupToken(); tok != "" {
 			log.Warn("nenhum usuário no painel ainda: abra o painel e crie o primeiro com este código de configuração",
 				"codigo", tok, "painel", cfg.Admin.Listen)

@@ -22,6 +22,7 @@ type Stats struct {
 	RateLimited int64                 `json:"rate_limited"` // recusadas pelo limite por IP
 	Invalid     int64                 `json:"invalid"`      // handshake inválido ou ping legado
 	UnknownHost int64                 `json:"unknown_host"` // endereço sem servidor
+	Banned      int64                 `json:"banned"`       // barradas por ban (IP ou nick)
 	Routes      map[string]RouteStats `json:"routes"`
 }
 
